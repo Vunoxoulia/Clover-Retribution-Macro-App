@@ -706,6 +706,13 @@ class SidebarNav:
         self.content = ctk.CTkFrame(self.main, fg_color="transparent")
         self.content.pack(side="left", fill="both", expand=True, padx=12, pady=10)
         self.status_pill = None
+        self.pages, self.buttons, self.current = {}, {}, None
+        self._headings = []
+        self._on_show = {}
+        self._builders = {}
+        self.sidebar.bind("<Configure>", lambda e: self._schedule_fit(), add="+")
+        if SpatialSettings().get("sidebar_collapsed", False):
+            self.root.after_idle(lambda: self.set_collapsed(True))
 
     def build_header(self, title, badge):
         h = self.header
@@ -729,13 +736,6 @@ class SidebarNav:
             pill.configure(text=f"●  {text}", text_color="#7ee0a6" if running else "#cfc6ab")
         except Exception:
             pass
-        self.pages, self.buttons, self.current = {}, {}, None
-        self._headings = []
-        self._on_show = {}
-        self._builders = {}
-        self.sidebar.bind("<Configure>", lambda e: self._schedule_fit(), add="+")
-        if SpatialSettings().get("sidebar_collapsed", False):
-            self.root.after_idle(lambda: self.set_collapsed(True))
 
     def _label(self, name, collapsed):
         if collapsed:
