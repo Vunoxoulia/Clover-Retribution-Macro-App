@@ -3,12 +3,22 @@
 Nothing here clicks, captures or sleeps, so it can be tested on saved screenshots.
 """
 import difflib
+import os
 import re
 
 import cv2
 import numpy as np
 
 import geom as G
+
+# Pictures of text that never changes, cut from the player's own 1920x991 screen.
+ANCHOR_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "library_anchors")
+ANCHORS = {
+    # name: (file, client height it was cut at, search rect (nx1, ny1, nx2, ny2), match needed)
+    "close_book": ("close_book.png", 991, (0.40, 0.900, 0.60, 0.998), 0.70),
+    "study_finished": ("study_finished.png", 985, (0.28, 0.280, 0.52, 0.420), 0.70),
+}
+_anchor_cache = {}
 
 LOADING, RESULTS, STUDY, DIALOGUE, WORLD, TRANSITION = "LOADING", "RESULTS", "STUDY", "DIALOGUE", "WORLD", "TRANSITION"
 
@@ -100,11 +110,61 @@ def dialogue_box(frame, vp):
     return best >= 0.7
 
 
+def _anchor_template(name, height):
+    file, src_h, _, _ = ANCHORS[name]
+    key = (name, int(height))
+    tpl = _anchor_cache.get(key)
+    if tpl is None:
+        base = _anchor_cache.get(name)
+        if base is None:
+            base = cv2.imread(os.path.join(ANCHOR_DIR, file), cv2.IMREAD_GRAYSCALE)
+            _anchor_cache[name] = base
+        if base is None:
+            return None
+        f = height / float(src_h)
+        tpl = base if abs(f - 1.0) < 0.01 else cv2.resize(base, None, fx=f, fy=f,
+                                                           interpolation=cv2.INTER_AREA if f < 1 else cv2.INTER_CUBIC)
+        _anchor_cache[key] = tpl
+    return tpl
+
+
+def anchor_score(frame, vp, name):
+    """How well a fixed text ('Close the book', 'Study finished') matches inside its search area (0..1)."""
+    tpl = _anchor_template(name, vp.H)
+    if tpl is None or frame is None:
+        return 0.0
+    x1, y1, x2, y2 = vp.lrect(ANCHORS[name][2])
+    crop = frame[y1:y2, x1:x2]
+    if crop.size == 0 or crop.shape[0] < tpl.shape[0] or crop.shape[1] < tpl.shape[1]:
+        return 0.0
+    gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop
+    return float(cv2.matchTemplate(gray, tpl, cv2.TM_CCOEFF_NORMED).max())
+
+
+def anchor_seen(frame, vp, name):
+    return anchor_score(frame, vp, name) >= ANCHORS[name][3]
+
+
+def close_book(frame, vp):
+    """The 'Close the book' button: shown during the minigame only."""
+    return anchor_seen(frame, vp, "close_book")
+
+
+def study_finished(frame, vp):
+    """The 'Study finished' title of the results screen."""
+    return anchor_seen(frame, vp, "study_finished")
+
+
 def classify(frame, vp):
     if frame is None or not frame.size:
         return TRANSITION
     if is_loading(frame):
         return LOADING
+    # 1st: the fixed texts. 2nd (backup, e.g. if a game update changes the font): the black bars.
+    if study_finished(frame, vp):
+        return RESULTS
+    if close_book(frame, vp):
+        return STUDY
     if letterbox(frame, vp):
         return RESULTS if results_modal(frame, vp) else STUDY
     hp = hp_present(frame, vp)

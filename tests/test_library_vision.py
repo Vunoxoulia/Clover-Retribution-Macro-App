@@ -94,6 +94,18 @@ class FrameTests(unittest.TestCase):
                 with self.subTest(name=name, badge_top=top):
                     self.assertEqual(V.classify(fake, vp_of(fake)), state)
 
+    def test_anchors_decide(self):
+        """'Close the book' = minigame, 'Study finished' = results - even when the black bars are covered."""
+        for name, img, (state, _, _) in self._each():
+            vp = vp_of(img)
+            with self.subTest(name=name):
+                self.assertEqual(V.close_book(img, vp), state == V.STUDY)
+                self.assertEqual(V.study_finished(img, vp), state == V.RESULTS)
+                if state in (V.STUDY, V.RESULTS):
+                    fake = img.copy()
+                    fake[:vp.ly(0.16), :] = (90, 120, 160)     # top bar no longer black
+                    self.assertEqual(V.classify(fake, vp), state)
+
     def test_clovers(self):
         for name, img, (state, must, _) in self._each():
             if state != V.STUDY:

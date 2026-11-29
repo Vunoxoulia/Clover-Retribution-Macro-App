@@ -766,8 +766,8 @@ class LibraryLogic(RouteNav):
     # --- STUDY ------------------------------------------------------------------------------------------------
     def _st_study(self):
         img, vp = self.grab()
-        if img is None or not V.letterbox(img, vp):
-            st = V.classify(img, vp)
+        st = V.classify(img, vp)
+        if st != V.STUDY:
             if st == V.RESULTS:
                 return "RESULTS"
             raise StepFailed("not in the minigame")
@@ -800,14 +800,16 @@ class LibraryLogic(RouteNav):
                 if img is None or not img.size:
                     time.sleep(0.02)
                     continue
-                if not V.letterbox(img, vp):
+                # "Close the book" on screen = still studying; "Study finished" = over.
+                st = V.classify(img, vp)
+                if st == V.RESULTS:
+                    break
+                if st != V.STUDY:
                     gone += 1
                     if gone >= 3:
                         break
                 else:
                     gone = 0
-                if V.results_modal(img, vp):
-                    break
                 frac = V.timer_fraction(img, vp)
                 if el > 3.0 and frac is not None and frac <= 0.004:
                     break
@@ -976,7 +978,7 @@ class LibraryLogic(RouteNav):
         end = time.perf_counter() + timeout
         while self.alive() and time.perf_counter() < end:
             img = self.utils.capture_screen_bgr(vp.rect)
-            if img is not None and V.letterbox(img, vp) and not V.results_modal(img, vp):
+            if img is not None and V.classify(img, vp) == V.STUDY:
                 frac = V.timer_fraction(img, vp)
                 if frac is None or frac > 0.8:
                     return True
@@ -1079,7 +1081,10 @@ class LibraryLogic(RouteNav):
             return
         st = V.classify(img, vp)
         self.app.log(f"Screen: {st} | window {vp.W}x{vp.H} (UI scale {vp.s:.2f}) | HP bar "
-                     f"{'yes' if V.hp_present(img, vp) else 'no'} | black bars {'yes' if V.letterbox(img, vp) else 'no'}")
+                     f"{'yes' if V.hp_present(img, vp) else 'no'} | 'Close the book' "
+                     f"{V.anchor_score(img, vp, 'close_book'):.2f} | 'Study finished' "
+                     f"{V.anchor_score(img, vp, 'study_finished'):.2f} (match needed 0.70) | black bars "
+                     f"{'yes' if V.letterbox(img, vp) else 'no'}")
         if st == V.STUDY:
             frac = V.timer_fraction(img, vp)
             self.app.log(f"Minigame: {len(V.find_clovers(img, vp))} clover(s) on screen"
