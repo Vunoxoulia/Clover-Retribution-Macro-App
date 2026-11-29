@@ -53,12 +53,6 @@ class LibraryPages:
         except Exception as e:
             print(f"Picture {os.path.basename(path)}: {e}")
 
-    HOW_TO = (
-        ("2", "Snap workspace", "Roblox goes left, this window right - nothing covers the game."),
-        ("3", "Sync from wisp (F4)", "Reads your moves. Untick the ones you don't want."),
-        ("4", "Start (F6)", "It walks to the wisp, studies and repeats. F6 again stops it."),
-    )
-
     def _how_to_use(self, holder):
         from ui_style import make_collapsible
         card = ctk.CTkFrame(holder, **CARD)
@@ -77,23 +71,43 @@ class LibraryPages:
                 ctk.CTkLabel(box, text=text, font=(FONT, 12), text_color="#cfc6ab", anchor="w", justify="left",
                              wraplength=360).pack(fill="x")
 
-        step(body, "1", "Where to stand", "The built-in route needs this exact spot and direction "
-                                          "(your own route: where you started recording).")
+        hk = self.settings.get("hotkeys", {}) or {}
+        sync_key = (hk.get("test_find") or "f4").upper()
+        start_key = (hk.get("start") or "f6").upper()
+
+        def button(text, color, hover, command):
+            # The real button, same look as everywhere else - so people can match it by sight.
+            ctk.CTkButton(body, text=text, width=160, height=30, corner_radius=8, font=(FONT, 12, "bold"),
+                          fg_color=color, hover_color=hover, command=command).pack(anchor="w", padx=42, pady=(2, 6))
+
         here = os.path.dirname(os.path.abspath(__file__))
-        ctk.CTkLabel(body, text="Go here (the red circle)", font=(FONT, 12, "bold"), anchor="w").pack(
-            fill="x", padx=42, pady=(2, 2))
-        self._picture(body, os.path.join(self.logic._builtin_dir() or "", "stand_1.png"))
-        ctk.CTkLabel(body, text="Face this way", font=(FONT, 12, "bold"), anchor="w").pack(
-            fill="x", padx=42, pady=(2, 2))
-        self._picture(body, os.path.join(here, "tutorial", "library_start_spot.jpg"))
-        for n, title, text in self.HOW_TO:
-            step(body, n, title, text)
-        btns = ctk.CTkFrame(body, fg_color="transparent"); btns.pack(fill="x", padx=10, pady=(6, 8))
-        ctk.CTkButton(btns, text="⇆ Snap workspace", width=150, height=28, font=(FONT, 12, "bold"),
-                      fg_color="#34463d", hover_color="#2a3a33", command=self.snap_workspace).pack(side="left")
-        ctk.CTkButton(btns, text="Sync from wisp (F4)", width=150, height=28, font=(FONT, 12, "bold"),
-                      fg_color="#1c8f52", hover_color="#16743f",
-                      command=self.test_find_moves).pack(side="left", padx=6)
+
+        def caption(text):
+            ctk.CTkLabel(body, text=text, font=(FONT, 12, "bold"), anchor="w").pack(fill="x", padx=42, pady=(2, 2))
+
+        step(body, "1", "Click Snap workspace (optional)", "Roblox goes left, this window right - nothing covers "
+                                                           "the game.")
+        button("⇆ Snap workspace", "#34463d", "#2a3a33", self.snap_workspace)
+        step(body, "2", f"Go to the wisp and press {sync_key}", "Stand next to the wisp. It opens it, reads your "
+                                                                "moves and closes it. No gold is spent.")
+        button(f"Sync from wisp ({sync_key})", "#1c8f52", "#16743f", self.test_find_moves)
+        caption("Wait for this box, then press OK")
+        self._picture(body, os.path.join(here, "tutorial", "library_sync_done.png"))
+        ctk.CTkLabel(body, text="Your moves are now in Moves below. Untick the ones you don't want.",
+                     font=(FONT, 12), text_color="#cfc6ab", anchor="w", justify="left",
+                     wraplength=400).pack(fill="x", padx=42, pady=(0, 6))
+        step(body, "3", "Stand here before you start", "The built-in route needs this exact spot, direction "
+                                                       "and zoom (your own route: where you started recording).")
+        builtin = self.logic._builtin_dir() or ""
+        for label, path in (("Go here (the red circle)", os.path.join(builtin, "stand_1.png")),
+                            ("Face this way", os.path.join(here, "tutorial", "library_start_spot.jpg")),
+                            ("Zoom out like this", os.path.join(builtin, "stand_2.png"))):
+            caption(label)
+            self._picture(body, path)
+        step(body, "4", f"Press Start ({start_key})", f"It walks to the wisp, studies and repeats. "
+                                                      f"{start_key} again stops it.")
+        button(f"▶  Start ({start_key})", "#1f9d55", "#187a43", self.toggle_macro)
+        ctk.CTkFrame(body, fg_color="transparent", height=4).pack()
         make_collapsible(card, self.settings.get("library_howto_open", True),
                          lambda is_open: self.settings.set("library_howto_open", bool(is_open)))
         return card

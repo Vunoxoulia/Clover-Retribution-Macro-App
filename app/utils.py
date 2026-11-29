@@ -395,6 +395,15 @@ def _mci(cmd):
     return ctypes.windll.winmm.mciSendStringW(cmd, buf, 255, 0), buf.value
 
 
+def stop_sound(kind):
+    """Close a custom sound we opened, so its file can be replaced."""
+    if IS_WINDOWS:
+        try:
+            _mci(f"close vv_{kind}")
+        except Exception:
+            pass
+
+
 def play_sound(kind="event"):
     path = custom_sound(kind)
     if path and IS_WINDOWS:

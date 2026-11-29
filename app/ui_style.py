@@ -61,27 +61,49 @@ def sound_picker(parent, kind):
         name.configure(text=os.path.basename(p) if p else "Windows sound")
 
     def choose():
-        path = filedialog.askopenfilename(title="Pick a sound", parent=parent.winfo_toplevel(),
-                                          filetypes=[("Sound files", " ".join("*" + e for e in SOUND_TYPES)),
-                                                     ("All files", "*.*")])
+        from tkinter import messagebox
+        from utils import stop_sound
+        top = parent.winfo_toplevel()
+        # Keep the dialog in front: without this it can open behind the macro / Roblox and look like nothing happened.
+        try:
+            top.attributes("-topmost", True); top.update()
+        except Exception:
+            pass
+        try:
+            path = filedialog.askopenfilename(title="Pick a sound", parent=top,
+                                              filetypes=[("Sound files", " ".join("*" + e for e in SOUND_TYPES)),
+                                                         ("All files", "*.*")])
+        finally:
+            try:
+                top.attributes("-topmost", False)
+            except Exception:
+                pass
         if not path:
             return
-        folder = os.path.join(get_base_path(), "sounds")
-        os.makedirs(folder, exist_ok=True)
-        dest = os.path.join(folder, f"{kind}_{os.path.basename(path)}")
-        try:
-            if os.path.abspath(path) != os.path.abspath(dest):
-                shutil.copy2(path, dest)
-        except Exception:
+        if os.path.splitext(path)[1].lower() not in SOUND_TYPES:
+            messagebox.showwarning("Pick a sound", "That file type can't be played.\nUse one of: "
+                                   + ", ".join(SOUND_TYPES), parent=top)
             return
-        st.settings.setdefault("sound_files", {})[kind] = os.path.relpath(dest, get_base_path())
-        st.save()
+        stop_sound(kind)                      # the old file may still be open, which blocks replacing it
+        try:
+            folder = os.path.join(get_base_path(), "sounds")
+            os.makedirs(folder, exist_ok=True)
+            dest = os.path.join(folder, f"{kind}_{os.path.basename(path)}")
+            if os.path.abspath(path) != os.path.abspath(dest):
+                shutil.copyfile(path, dest)
+        except Exception as e:
+            messagebox.showerror("Pick a sound", f"Couldn't copy the sound:\n{e}", parent=top)
+            return
+        st.mutate(lambda s: s.setdefault("sound_files", {}).__setitem__(kind, os.path.relpath(dest, get_base_path())))
+        st.flush()
         show()
         play_sound(kind)
 
     def reset():
-        st.settings.setdefault("sound_files", {}).pop(kind, None)
-        st.save()
+        from utils import stop_sound
+        stop_sound(kind)
+        st.mutate(lambda s: s.setdefault("sound_files", {}).pop(kind, None))
+        st.flush()
         show()
 
     ctk.CTkButton(f, text="Choose sound…", width=118, height=26, command=choose, **{k: v for k, v in BTN.items() if k != "height"}).pack(side="left")
