@@ -161,10 +161,12 @@ class LibraryPages:
         ctk.CTkButton(head, text=f"Sync from wisp ({(hk.get('test_find') or 'f4').upper()})", width=150, height=26,
                       font=(FONT, 12, "bold"), fg_color="#1c8f52", hover_color="#16743f",
                       command=self.test_find_moves).pack(side="right")
-        help_box(moves, "Moves are read from the wisp's list (with their level). Tick the ones to train; the arrows "
-                        "set the order. A move is marked MAXED when the wisp no longer lists it or the results say "
-                        "'Last clover level reached'. Sync opens the wisp's list, reads it and closes it again - no "
-                        "gold is spent. With no moves saved, Start reads the list by itself.", self._moves_title)
+        help_box(moves, "Moves are read from the wisp's list (with their level). Every move is trained unless you "
+                        "untick it - an unticked move is IGNORED and stays ignored when the list is read again. The "
+                        "arrows set the order. A move is marked MAXED when the wisp no longer lists it or the results "
+                        "say 'Last clover level reached' (click MAXED to undo). Sync opens the wisp's list, reads it "
+                        "and closes it again - no gold is spent. With no moves saved, Start reads the list by itself.",
+                 self._moves_title)
         self._moves_box = ctk.CTkFrame(moves, fg_color="transparent")
         self._moves_box.pack(fill="x", padx=8, pady=(2, 8))
         self.refresh_library_moves()
@@ -224,13 +226,14 @@ class LibraryPages:
             var = ctk.BooleanVar(value=bool(m.get("enabled")))
             ctk.CTkCheckBox(row, text=m.get("name", "?"), variable=var, width=170, font=(FONT, 12, "bold"),
                             command=lambda i=i, v=var: self._edit_move(i, enabled=bool(v.get()))).pack(side="left", padx=4, pady=4)
-            ctk.CTkButton(row, text="✕", width=26, height=24, fg_color="#34463d", hover_color="#b83a2f",
-                          command=lambda i=i: self._remove_move(i)).pack(side="right", padx=(2, 4))
             ctk.CTkButton(row, text="↓", width=26, height=24, fg_color="#34463d", hover_color="#2a3a33",
-                          command=lambda i=i: self._move_order(i, 1)).pack(side="right", padx=2)
+                          command=lambda i=i: self._move_order(i, 1)).pack(side="right", padx=(2, 4))
             ctk.CTkButton(row, text="↑", width=26, height=24, fg_color="#34463d", hover_color="#2a3a33",
                           command=lambda i=i: self._move_order(i, -1)).pack(side="right", padx=2)
-            if m.get("maxed"):
+            if not m.get("enabled"):
+                ctk.CTkLabel(row, text="ignored", font=(FONT, 12, "bold"), text_color="#8f8a76",
+                             width=80).pack(side="right", padx=4)
+            elif m.get("maxed"):
                 ctk.CTkButton(row, text="MAXED", width=64, height=22, font=(FONT, 11, "bold"), fg_color="#1c8f52",
                               hover_color="#b83a2f", command=lambda i=i: self._edit_move(i, maxed=False)).pack(side="right", padx=4)
             else:
@@ -257,14 +260,6 @@ class LibraryPages:
             j = i + d
             if 0 <= i < len(lst) and 0 <= j < len(lst):
                 lst[i], lst[j] = lst[j], lst[i]
-        self.settings.mutate(fn)
-        self.refresh_library_moves()
-
-    def _remove_move(self, i):
-        def fn(st):
-            lst = st.setdefault("library_moves", [])
-            if 0 <= i < len(lst):
-                lst.pop(i)
         self.settings.mutate(fn)
         self.refresh_library_moves()
 

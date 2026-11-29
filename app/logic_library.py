@@ -208,6 +208,26 @@ class LibraryLogic(RouteNav):
             time.sleep(0.15)
         return rows
 
+    def _skip_reply(self, vp, timeout=3.0):
+        """Right after a click in the dialogue the NPC types its reply with a "Skip" button: click Skip
+        until the next buttons (the move list) are showing."""
+        end = time.perf_counter() + timeout
+        clicked = 0
+        while self.alive() and time.perf_counter() < end:
+            rows = self.option_rows(vp)
+            skip = next((r for r in rows if V.is_skip(r["text"])), None)
+            if skip:
+                self._click(skip["x"], skip["y"])
+                clicked += 1
+                time.sleep(0.3)
+                continue
+            if any(V.parse_spell_row(r["text"]) or V.is_nevermind(r["text"]) for r in rows):
+                break
+            time.sleep(0.15)
+        if clicked:
+            self.app.log("Clicked Skip.")
+        return clicked
+
     def _col_crop(self, vp):
         return self.utils.capture_screen_bgr(vp.arect(G.OPTIONS_COL))
 
@@ -347,7 +367,9 @@ class LibraryLogic(RouteNav):
                 return later[0]
         return cands[0]
 
-    def upsert_rows(self, rows, discovery):
+    def upsert_rows(self, rows):
+        """Save what the wisp listed. A move seen for the first time is trained (ticked); a move the player
+        unticked stays ignored on every later read."""
         now = time.strftime("%Y-%m-%d %H:%M")
 
         def fn(st):
@@ -355,7 +377,7 @@ class LibraryLogic(RouteNav):
             for name, lv, pct in rows:
                 e = self._find_move(lst, name)
                 if e is None:
-                    lst.append({"name": name, "enabled": bool(discovery), "level": lv, "pct": pct,
+                    lst.append({"name": name, "enabled": True, "level": lv, "pct": pct,
                                 "maxed": False, "last_seen": now})
                 else:
                     e.update(name=name, level=lv, pct=pct, maxed=False, last_seen=now)
@@ -553,6 +575,9 @@ class LibraryLogic(RouteNav):
             if self.target is None:
                 return "DONE"
             self.app.log(f"Next move: {self.target['name']}")
+            ignored = [m["name"] for m in self.moves() if not m.get("enabled")]
+            if ignored:
+                self.app.log("Ignored moves (not trained): " + ", ".join(ignored))
         else:
             self.app.log("No moves saved yet - they'll be read from the wisp's list.")
         return "MOVE"
@@ -674,6 +699,7 @@ class LibraryLogic(RouteNav):
     # --- PRICE + SPELL ----------------------------------------------------------------------------------------
     def _st_price(self):
         vp = self.vp()
+        self._skip_reply(vp)
         text = self._stable_text(vp, G.DIALOG_BODY, 4.0, need=lambda t: V.parse_price(t) is not None)
         price = V.parse_price(text)
         if price is None:
@@ -694,9 +720,10 @@ class LibraryLogic(RouteNav):
                 self._leave_dialogue(vp)
                 raise StepFailed("couldn't read the move list")
             first = not self.moves()
-            self.upsert_rows(seen, discovery=first)
+            self.upsert_rows(seen)
             if first:
-                self.app.log(f"Read {len(seen)} moves from the wisp: " + ", ".join(s[0] for s in seen))
+                self.app.log(f"Read {len(seen)} moves from the wisp: " + ", ".join(s[0] for s in seen)
+                             + " - untick any you don't want in Setup -> Moves.")
             self.target = self.pick_target()
             if self.target is None:
                 self._leave_dialogue(vp)
@@ -705,7 +732,7 @@ class LibraryLogic(RouteNav):
             name = self.target["name"]
             row, seen = self.scan_list(vp, want=lambda n, name=name: V.same_move(name, n))
             if seen:
-                self.upsert_rows(seen, discovery=False)
+                self.upsert_rows(seen)
             if row:
                 self.app.log(f"Picking {row['text']}")
                 self._study_name = V.parse_spell_row(row["text"])[0]
@@ -1140,6 +1167,7 @@ class LibraryLogic(RouteNav):
                     return result
                 self._click(row["x"], row["y"])
                 vp = self.vp()
+                self._skip_reply(vp)
                 text = self._stable_text(vp, G.DIALOG_BODY, 4.0, need=lambda t: V.parse_price(t) is not None)
                 price = V.parse_price(text)
                 if price is not None:
@@ -1149,8 +1177,11 @@ class LibraryLogic(RouteNav):
             if not seen:
                 say("Couldn't read any move from the list.")
                 return result
-            self.upsert_rows(seen, discovery=not self.moves())
+            self.upsert_rows(seen)
             say(f"Read {len(seen)} move(s): " + ", ".join(f"{n} (Lv {lv}, {p}%)" for n, lv, p in seen))
+            ignored = [m["name"] for m in self.moves() if not m.get("enabled")]
+            say("Untick a move in Setup -> Moves to ignore it." if not ignored else
+                "Ignored (not trained): " + ", ".join(ignored))
             result["ok"] = True
         except StepFailed as e:
             say(f"Sync stopped: {e}")
