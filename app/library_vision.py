@@ -219,10 +219,20 @@ def is_personal_bank(text):
     return "personalbank" in norm(text)
 
 
+_NUMBERISH = re.compile(r"(?<![A-Za-z])[\dOo][\dOo,\.]*(?![A-Za-z])")
+
+
+def fix_numbers(text):
+    """OCR often reads a 0 as the letter O: '25O gold' -> '250 gold'. Only touches number-like words that
+    contain at least one real digit, so words like 'too' or 'of' are left alone."""
+    return _NUMBERISH.sub(lambda m: m.group(0).translate(str.maketrans("Oo", "00"))
+                          if any(ch.isdigit() for ch in m.group(0)) else m.group(0), text or "")
+
+
 def parse_money(text):
     """HUD money label: '2300 $', '50000$', '102,050 $' (the $ may be read as S or s). None if unreadable.
     A number without a money sign is not trusted: a $ read as 5 or 8 would add a digit."""
-    m = re.search(r"(\d[\d,\.\s]*?)\s*[\$Ss§]", text or "")
+    m = re.search(r"(\d[\d,\.\s]*?)\s*[\$Ss§]", fix_numbers(text))
     if not m:
         return None
     digits = re.sub(r"[^\d]", "", m.group(1))
@@ -235,8 +245,8 @@ _WORD_PRICES = (("fifteenthousand", 15000), ("tenthousand", 10000), ("fivethousa
 
 def parse_price(text):
     """Gold price in an NPC reply: '...cost 250 gold...', 'A thousand Gold...', '15,000 Gold'."""
-    low = (text or "").lower()
-    m = re.search(r"(\d[\d,\.]*)\s*(?:g\s*o\s*l\s*d|gold)", low)
+    low = fix_numbers(text).lower()
+    m = re.search(r"(\d[\d,\.]*)\s*(?:g\s*[o0]\s*[l1i|]\s*d)", low)
     if m:
         digits = re.sub(r"[^\d]", "", m.group(1))
         if digits:

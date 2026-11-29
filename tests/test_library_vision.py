@@ -121,12 +121,18 @@ class TextTests(unittest.TestCase):
         self.assertEqual(V.parse_price("[It drifts up to the highest shelf and back. Somehow you know it means "
                                        "15,000 Gold.]"), 15000)
         self.assertIsNone(V.parse_price("Hey! What'd you need?"))
+        # Read from the player's screen: the last 0 came out as the letter O.
+        self.assertEqual(V.parse_price("[You don't know how, but it somehow told you it'll cost 25O gold] [The"), 250)
+        self.assertEqual(V.parse_price("it'll cost 2OO goId"), 200)
+        self.assertEqual(V.parse_price("means 15,OOO Gold."), 15000)
+        self.assertEqual(V.fix_numbers("I don't know too 25O"), "I don't know too 250")
 
     def test_money(self):
         self.assertEqual(V.parse_money("2300 $"), 2300)
         self.assertEqual(V.parse_money("50000$"), 50000)
         self.assertEqual(V.parse_money("102,050 $"), 102050)
         self.assertEqual(V.parse_money("50000S"), 50000)
+        self.assertEqual(V.parse_money("5OOOO$"), 50000)
         self.assertIsNone(V.parse_money("500005"))
         self.assertIsNone(V.parse_money(""))
 

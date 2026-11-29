@@ -698,6 +698,9 @@ class LibraryLogic(RouteNav):
         text = self._stable_text(vp, G.DIALOG_BODY, 4.0, need=lambda t: V.parse_price(t) is not None)
         price = V.parse_price(text)
         if price is None:
+            path = self.save_debug_shot("library_price_text")
+            if path:
+                self.app.log(f"   the price text on screen: {path}")
             self._leave_dialogue(vp)
             raise StepFailed(f"couldn't read the price (read: '{(text or '')[:70]}')")
         limit = self._int_cfg("library_max_session_gold", 1000)
