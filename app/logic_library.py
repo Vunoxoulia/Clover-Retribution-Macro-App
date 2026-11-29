@@ -455,7 +455,7 @@ class LibraryLogic(RouteNav):
         return super().handle_ok_popup(fast)
 
     def toggle_chat(self, why):
-        pos = self.app.settings.get("regions", {}).get("chat_button", [0, 0])
+        pos = self._region("chat_button", [0, 0])
         if not self.app.settings.get("hide_chat_in_minigame") or not pos or not any(pos):
             return
         if why == "hide":

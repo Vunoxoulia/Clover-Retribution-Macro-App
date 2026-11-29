@@ -894,6 +894,26 @@ class StartCheck:
     def _nav_obj(self):
         return getattr(self, "tabview", None) or getattr(self, "nav")
 
+    def snap_workspace(self):
+        """Roblox left, this window right, on Roblox's monitor (utils.snap_workspace). Collapses the sidebar
+        first when the screen is too narrow for both."""
+        import ctypes
+        import utils
+        try:
+            me = ctypes.windll.user32.GetAncestor(self.root.winfo_id(), 2)
+            roblox = getattr(self.logic, "_roblox_hwnd", 0) or 0
+            if roblox not in [h for h, _ in utils.roblox_windows()]:
+                roblox = 0
+            msg = utils.snap_workspace(me, roblox)
+            nav = self._nav_obj()
+            if msg.startswith("Not enough room") and nav is not None and not getattr(nav, "collapsed", True):
+                nav.set_collapsed(True)
+                self.root.update_idletasks()
+                msg = utils.snap_workspace(me, roblox)
+        except Exception as e:
+            msg = f"Snap workspace didn't work: {e}"
+        self.log(msg)
+
     def _start_with_check(self):
         if self.logic.running or getattr(self, "_setup_dialog", None) is not None:
             return
@@ -1075,6 +1095,7 @@ class SpatialGUI(StartCheck, LibraryPages, RoutePages, PopupPages):
         if self._fitted_width < self._wanted_width:
             self.root.after_idle(lambda: self.tabview.set_collapsed(True))
         self.tabview.add_grouped(self.tabs_to_show, NAV_GROUPS)
+        self.tabview.footer_button("⇆  Snap workspace", self.snap_workspace, pady=(0, 4))
         if self.on_back:
             self.tabview.footer_button("←  Back to Menu", self.go_back)
         from logic_events import WATCHER

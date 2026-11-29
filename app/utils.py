@@ -607,6 +607,98 @@ def cursor_pos():
     return None
 
 
+class _MonitorInfo(ctypes.Structure):
+    _fields_ = [("cbSize", ctypes.c_uint32), ("rcMonitor", ctypes.c_long * 4), ("rcWork", ctypes.c_long * 4),
+                ("dwFlags", ctypes.c_uint32)]
+
+
+def _window_rects(hwnd):
+    """(outer rect, visible rect) of a top-level window. Windows 10/11 frames have invisible resize borders:
+    the outer rect is bigger than what you see. Both as [l, t, r, b]."""
+    from ctypes import wintypes
+    r = wintypes.RECT()
+    ctypes.windll.user32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(r))
+    outer = [r.left, r.top, r.right, r.bottom]
+    vis = outer
+    try:
+        ext = wintypes.RECT()
+        if ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(hwnd), 9, ctypes.byref(ext),
+                                                      ctypes.sizeof(ext)) == 0:
+            cand = [ext.left, ext.top, ext.right, ext.bottom]
+            # DWM always answers in real pixels; if this process isn't DPI aware GetWindowRect is scaled and the
+            # two don't fit together - then only the outer rect is used.
+            if outer[0] <= cand[0] <= cand[2] <= outer[2] and outer[1] <= cand[1] <= cand[3] <= outer[3] \
+                    and (outer[2] - outer[0]) - (cand[2] - cand[0]) <= 40:
+                vis = cand
+    except Exception:
+        pass
+    return outer, vis
+
+
+def _place_visible(hwnd, x, y, w=None, h=None):
+    """Move (and size) a window so its VISIBLE edge lands at (x, y) with visible size (w, h)."""
+    from ctypes import wintypes
+    outer, vis = _window_rects(hwnd)
+    dl, dt = vis[0] - outer[0], vis[1] - outer[1]
+    dr, db = outer[2] - vis[2], outer[3] - vis[3]
+    flags = 0x0004 | 0x0010          # SWP_NOZORDER | SWP_NOACTIVATE
+    if w is None:
+        flags |= 0x0001              # SWP_NOSIZE
+        w = h = 0
+    else:
+        w, h = w + dl + dr, h + dt + db
+    ctypes.windll.user32.SetWindowPos(wintypes.HWND(hwnd), 0, int(x - dl), int(y - dt), int(w), int(h), flags)
+
+
+def snap_workspace(macro_hwnd, roblox_hwnd=0):
+    """Roblox on the left of its monitor's work area (taskbar excluded) with a 16:9 game area as big as fits,
+    the macro window right next to it on the right. Only the one Roblox window is touched (other Roblox
+    windows, e.g. for the Event Notifier, stay where they are). Returns a short message for the log."""
+    if not IS_WINDOWS:
+        return "Snap workspace only works on Windows."
+    from ctypes import wintypes
+    import client_space as CS
+    u = ctypes.windll.user32
+    h = roblox_hwnd or foreground_roblox() or last_roblox()
+    if not h:
+        return "Roblox isn't open - open it first."
+    if u.IsIconic(h) or u.IsZoomed(h):
+        u.ShowWindow(wintypes.HWND(h), 9)          # SW_RESTORE: a maximized window can't be resized
+        time.sleep(0.25)
+    mon = u.MonitorFromWindow(wintypes.HWND(h), 2)  # MONITOR_DEFAULTTONEAREST
+    mi = _MonitorInfo()
+    mi.cbSize = ctypes.sizeof(_MonitorInfo)
+    if not u.GetMonitorInfoW(mon, ctypes.byref(mi)):
+        return "Couldn't read the monitor's size."
+    wl, wt, wr, wb = list(mi.rcWork)
+    work_w, work_h = wr - wl, wb - wt
+    _, mvis = _window_rects(macro_hwnd)
+    macro_w = mvis[2] - mvis[0]
+    outer, rvis = _window_rects(h)
+    client = CS.client_rect_of(h)
+    if not client:
+        return "Couldn't read Roblox's window."
+    # Title bar + borders that are visible around Roblox's game area.
+    frame_w = (rvis[2] - rvis[0]) - (client[2] - client[0])
+    frame_h = (rvis[3] - rvis[1]) - (client[3] - client[1])
+    room_w = work_w - macro_w - frame_w
+    if room_w < 640:
+        return (f"Not enough room: the screen's work area is {work_w} px wide and the macro takes {macro_w} px. "
+                "Make the macro window narrower (collapse its sidebar) and try again.")
+    cw = room_w
+    ch = int(round(cw * 9 / 16))
+    if ch > work_h - frame_h:
+        ch = work_h - frame_h
+        cw = int(round(ch * 16 / 9))
+    _place_visible(h, wl, wt, cw + frame_w, ch + frame_h)
+    time.sleep(0.15)
+    _, rvis = _window_rects(h)
+    _place_visible(macro_hwnd, rvis[2], wt)
+    CS._CACHE["t"] = 0.0
+    got = CS.client_rect_of(h) or [0, 0, cw, ch]
+    return f"Snapped: Roblox's game area {got[2] - got[0]}x{got[3] - got[1]} on the left, the macro on the right."
+
+
 def roblox_point_ok(x, y):
     """Fast check (no window enumeration): Roblox is the foreground window and (x, y) is on it."""
     if not IS_WINDOWS:

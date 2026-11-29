@@ -1,0 +1,81 @@
+"""Saved screen positions follow the Roblox window (app/client_space.py). Run: python -m unittest discover tests"""
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app"))
+
+import client_space as CS  # noqa: E402
+
+
+class FakeRoblox:
+    """Replaces the real window lookup: one Roblox window whose client rect we set."""
+    def __init__(self, rect):
+        self.rect = list(rect)
+
+    def __enter__(self):
+        self._old = CS.target_client
+        CS.target_client = lambda near=None: list(self.rect)
+        self._save = CS._save
+        CS._save = lambda: None
+        return self
+
+    def __exit__(self, *a):
+        CS.target_client = self._old
+        CS._save = self._save
+
+
+class ClientSpaceTests(unittest.TestCase):
+    def test_map(self):
+        old, new = [0, 0, 1000, 500], [100, 50, 1100, 550]          # moved by (100, 50)
+        self.assertEqual(CS.map_value([10, 20, 30, 40], old, new), [110, 70, 130, 90])
+        self.assertEqual(CS.map_value([500, 250], old, [0, 0, 2000, 1000]), [1000, 500])   # twice as big
+
+    def test_first_read_anchors_without_moving(self):
+        owner = {"minigame_bar": [700, 500, 900, 520]}
+        with FakeRoblox([0, 31, 1920, 1022]):
+            self.assertEqual(CS.resolve(owner, "minigame_bar"), [700, 500, 900, 520])
+        self.assertEqual(owner["_minigame_bar_client"]["client"], [0, 31, 1920, 1022])
+        self.assertEqual(owner["minigame_bar"], [700, 500, 900, 520])          # saved value untouched
+
+    def test_follows_moved_window(self):
+        owner = {"ok_click_pos": [960, 540]}
+        with FakeRoblox([0, 31, 1920, 1022]) as rb:
+            CS.resolve(owner, "ok_click_pos")
+            rb.rect = [200, 131, 2120, 1122]                                     # window moved
+            self.assertEqual(CS.resolve(owner, "ok_click_pos"), [1160, 640])
+        self.assertEqual(owner["ok_click_pos"], [960, 540])
+
+    def test_repicked_value_gets_new_anchor(self):
+        owner = {"area": [10, 10, 50, 50]}
+        with FakeRoblox([0, 0, 1000, 1000]) as rb:
+            CS.resolve(owner, "area")
+            rb.rect = [500, 0, 1500, 1000]
+            owner["area"] = [600, 10, 640, 50]                                   # picked again after the move
+            self.assertEqual(CS.resolve(owner, "area"), [600, 10, 640, 50])
+            self.assertEqual(owner["_area_client"]["client"], [500, 0, 1500, 1000])
+
+    def test_unset_values_pass_through(self):
+        owner = {"area": [0, 0, 0, 0], "click": [0, 0]}
+        with FakeRoblox([0, 0, 1000, 1000]):
+            self.assertEqual(CS.resolve(owner, "area", [0, 0, 0, 0]), [0, 0, 0, 0])
+            self.assertEqual(CS.resolve(owner, "click", [0, 0]), [0, 0])
+            self.assertIsNone(CS.resolve(owner, "missing"))
+        self.assertNotIn("_area_client", owner)
+
+    def test_template_scale(self):
+        import tempfile
+        store = {}
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
+            path = f.name
+        try:
+            with FakeRoblox([0, 0, 1920, 990]) as rb:
+                self.assertEqual(CS.template_scale(store, path), 1.0)            # first use: anchored
+                rb.rect = [0, 0, 1280, 660]
+                self.assertAlmostEqual(CS.template_scale(store, path), 660 / 990, places=3)
+        finally:
+            os.remove(path)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -27,7 +27,7 @@ class FishingLogic(BaseLogic):
 
     def test_detection(self):
         self.app.log("Manual Test: Waiting for Minigame Bar...")
-        bar_region = self.app.settings.get("regions", {}).get("minigame_bar")
+        bar_region = self._region("minigame_bar")
         bar_color = self.app.settings.get("bar_color", [95, 153, 98])
         fish_color = self.app.settings.get("fish_color", [188, 187, 144])
         tolerance = self.app.settings.get("color_tolerance", 25)
@@ -87,7 +87,7 @@ class FishingLogic(BaseLogic):
 
     def test_bar_detection(self):
         self.app.log("Testing Bar Detection (HSV/LARGE)...")
-        bar_region = self.app.settings.get("regions", {}).get("minigame_bar")
+        bar_region = self._region("minigame_bar")
         bar_color = self.app.settings.get("bar_color", [95, 153, 98])
         tolerance = self.app.settings.get("color_tolerance", 25)
 
@@ -105,7 +105,7 @@ class FishingLogic(BaseLogic):
 
     def test_fish_detection(self):
         self.app.log("Testing Fish Detection (Hybrid)...")
-        bar_region = self.app.settings.get("regions", {}).get("minigame_bar")
+        bar_region = self._region("minigame_bar")
         fish_color = self.app.settings.get("fish_color", [188, 187, 144])
         tolerance = self.app.settings.get("color_tolerance", 25)
         
@@ -197,7 +197,7 @@ class FishingLogic(BaseLogic):
                 break
             
             
-            click_pos = self.app.settings.get("regions", {}).get("fishing_click_pos")
+            click_pos = self._region("fishing_click_pos")
             if not click_pos or all(v == 0 for v in click_pos):
                 self.app.log("Error: Fishing Click Position not set!")
                 self.running = False
@@ -210,7 +210,7 @@ class FishingLogic(BaseLogic):
             
             
             self.app.log("Waiting for minigame...")
-            bar_region = self.app.settings.get("regions", {}).get("minigame_bar")
+            bar_region = self._region("minigame_bar")
             if not bar_region or all(v == 0 for v in bar_region):
                 self.app.log("Error: Minigame Bar region not set!")
                 self.running = False

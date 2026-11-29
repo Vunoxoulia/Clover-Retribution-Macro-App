@@ -335,6 +335,14 @@ class BaseLogic:
             self.app.log(f"Error saving OK template: {e}")
             return False
 
+    def _template_store(self):
+        return self.app.settings.settings.setdefault("_template_clients", {})
+
+    def _fit_template(self, tpl, path):
+        """A saved picture resized to Roblox's current size (it was saved at another window size)."""
+        import client_space as CS
+        return CS.scaled(tpl, CS.template_scale(self._template_store(), path))
+
     def _load_ok_template(self):
         tpl = getattr(self, "_ok_template", None)
         if tpl is None:
@@ -344,11 +352,15 @@ class BaseLogic:
                 if img is not None:
                     tpl = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
             self._ok_template = tpl
-        return tpl
+        return self._fit_template(tpl, self._ok_template_path()) if tpl is not None else None
+
+    def _region(self, key, default=None):
+        """A saved region / point from settings['regions'], following the Roblox window (client_space)."""
+        import client_space as CS
+        return CS.resolve(self.app.settings.settings.setdefault("regions", {}), key, default)
 
     def get_ok_search_region(self, fast=False):
-        regions = self.app.settings.get("regions", {})
-        scan = regions.get("ok_scan_area", [0, 0, 0, 0])
+        scan = self._region("ok_scan_area", [0, 0, 0, 0])
         if scan and any(v != 0 for v in scan):
             return list(scan)
         if self._ok_button_box() and fast:
@@ -359,7 +371,7 @@ class BaseLogic:
         return None
 
     def _ok_button_box(self, pad=0):
-        btn = self.app.settings.get("regions", {}).get("ok_button", [0, 0, 0, 0])
+        btn = self._region("ok_button", [0, 0, 0, 0])
         if not (btn and any(v != 0 for v in btn)):
             return None
         return [max(0, btn[0] - pad), max(0, btn[1] - pad), btn[2] + pad, btn[3] + pad]
@@ -388,7 +400,7 @@ class BaseLogic:
         return None
 
     def resolve_ok_click(self, hit):
-        pos = self.app.settings.get("regions", {}).get("ok_click_pos", [0, 0])
+        pos = self._region("ok_click_pos", [0, 0])
         if pos and len(pos) == 2 and any(v != 0 for v in pos):
             return (pos[0], pos[1], hit[2])
         return hit
@@ -425,8 +437,16 @@ class BaseLogic:
 
     @staticmethod
     def popup_area(pp):
-        a = pp.get("area") or [0, 0, 0, 0]
+        import client_space as CS
+        a = CS.resolve(pp, "area", [0, 0, 0, 0]) or [0, 0, 0, 0]
         return [int(v) for v in a] if a[2] > a[0] and a[3] > a[1] else None
+
+    @staticmethod
+    def click_spot(owner):
+        """A pop-up's (or step's) click spot, following the Roblox window; None when not set."""
+        import client_space as CS
+        p = CS.resolve(owner, "click", [0, 0]) or [0, 0]
+        return tuple(p) if any(p) else None
 
     @staticmethod
     def popup_path(pp):
@@ -504,7 +524,7 @@ class BaseLogic:
         img = cv2.imread(self.step_path(pp, st)) if self.has_step_picture(pp, st) else None
         if img is None:
             return None
-        tpl = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        tpl = self._fit_template(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), self.step_path(pp, st))
         region = self._popup_search_region(fast)
         end = time.time() + seconds
         while True:
@@ -519,19 +539,21 @@ class BaseLogic:
     def run_popup(self, pp, found_xy, fast=False):
         steps = pp.get("steps") or []
         if not steps:
-            spot = tuple(pp["click"]) if any(pp["click"]) else tuple(found_xy)
-            self.app.log(f"Pop up '{pp['name']}': clicking {spot}" + ("" if any(pp["click"]) else " (where it was found)"))
+            own = self.click_spot(pp)
+            spot = own or tuple(found_xy)
+            self.app.log(f"Pop up '{pp['name']}': clicking {spot}" + ("" if own else " (where it was found)"))
             return self._click_ok(*spot) is not False
         for n, st in enumerate(steps, start=1):
             time.sleep(max(0.0, float(st.get("wait") or 0)))
+            own = self.click_spot(st)
             if self.has_step_picture(pp, st):
                 hit = self.find_step_picture(pp, st, fast)
                 if not hit:
                     self.app.log(f"Pop up '{pp['name']}': step {n}'s picture isn't on screen - stopped.")
                     return False
-                spot = tuple(st["click"]) if any(st["click"]) else hit
-            elif any(st["click"]):
-                spot = tuple(st["click"])
+                spot = own or hit
+            elif own:
+                spot = own
             else:
                 self.app.log(f"Pop up '{pp['name']}': step {n} has no picture and no click spot - skipped.")
                 continue
@@ -555,7 +577,7 @@ class BaseLogic:
             img = cv2.imread(path)
             hit = (mtime, cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img is not None else None)
             cache[pp["id"]] = hit
-        return hit[1]
+        return self._fit_template(hit[1], path) if hit[1] is not None else None
 
     def _popup_search_region(self, fast=False):
         if fast:

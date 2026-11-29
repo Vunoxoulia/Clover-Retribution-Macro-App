@@ -414,6 +414,10 @@ class SmartMacroLogic:
             return None
 
     def capture_templates(self, slots=None):
+        try:
+            self.rebase_to_roblox()
+        except Exception:
+            pass
         regions = self.slot_regions()
         if not regions:
             return 0
@@ -811,6 +815,10 @@ class SmartMacroLogic:
         threading.Thread(target=self._warn_if_roblox_admin, daemon=True).start()
         from utils import foreground_roblox, roblox_windows
         self._roblox_hwnd = foreground_roblox() or next((h for h, _ in roblox_windows()), 0)
+        try:
+            self.rebase_to_roblox()
+        except Exception as e:
+            self.app.log(f"Couldn't move the saved spots along with Roblox: {e}")
         cfg = self.cfg
         self._threads = []
         parts = []
@@ -988,6 +996,71 @@ class SmartMacroLogic:
         finally:
             for k in reversed(held):
                 press_key(k, False)
+
+    SECTIONS_WITH_SPOTS = ("rotation", "items", "combos", "target")
+
+    def rebase_to_roblox(self):
+        """Every saved spot of the Skill macro (hotbar, slot boxes, meditation / items / skill-tree areas, aim
+        points) was picked with Roblox at one place on screen. Each settings section remembers where Roblox's
+        game area was ("_client"); if Roblox has moved or been resized since, the section's spots are moved with
+        it, and the new place is remembered. Called when the macro starts and before a new spot is picked, so
+        new and old spots always share one layout. Returns True when anything moved."""
+        import client_space as CS
+        cur = CS.target_client()
+        if not cur:
+            return False
+        moved = changed = False
+        for name in self.SECTIONS_WITH_SPOTS:
+            sec = self.cfg.get(name)
+            if not isinstance(sec, dict):
+                continue
+            old = sec.get("_client")
+            if not (isinstance(old, list) and len(old) == 4):
+                sec["_client"] = list(cur)
+                changed = True
+                continue
+            if [int(v) for v in old] == list(cur):
+                continue
+            self._rebase_section(name, sec, lambda v, o=list(old): CS.map_value([int(x) for x in v], o, cur))
+            sec["_client"] = list(cur)
+            changed = moved = True
+        if moved:
+            self.app.log("Roblox moved or changed size - the Skill macro's saved spots were moved along with it.")
+        if changed:
+            self.app.settings.save()
+        return moved
+
+    @staticmethod
+    def _rebase_section(name, sec, f):
+        import client_space as CS
+
+        def area(d, key):
+            if isinstance(d, dict) and CS.is_set(d.get(key)) and len(d.get(key)) == 4:
+                d[key] = f(d[key])
+
+        def aim(d):
+            if isinstance(d, dict) and d.get("mouse_mode") in ("move", "click") and (d.get("x") or d.get("y")):
+                d["x"], d["y"] = f([d.get("x", 0), d.get("y", 0)])
+        if name == "rotation":
+            boxes_follow = sec.get("slot_boxes_for") == list(sec.get("region") or [])
+            area(sec, "region")
+            if boxes_follow and sec.get("slot_boxes"):
+                sec["slot_boxes"] = [f(b) for b in sec["slot_boxes"] if CS.is_set(b)]
+                sec["slot_boxes_for"] = list(sec["region"])
+            for m in sec.get("moves", []) or []:
+                area(m, "box")
+                aim(m)
+            area(sec.get("meditation"), "region")
+            area(sec.get("anti_shake"), "check_region")
+        elif name == "items":
+            area(sec, "region")
+        elif name == "combos":
+            for c in sec.get("list", []) or []:
+                for st in c.get("steps", []) or []:
+                    aim(st)
+        elif name == "target":
+            for st in (sec.get("found_steps", []) or []) + (sec.get("lost_steps", []) or []):
+                aim(st)
 
     def anti_shake(self):
         d = self.cfg["rotation"].setdefault("anti_shake", {})

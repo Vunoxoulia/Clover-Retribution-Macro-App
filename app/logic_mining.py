@@ -116,7 +116,7 @@ class MiningLogic(RouteNav):
         return bool(self.app.settings.get("mining_wait_interact", False))
 
     def interact_visible(self):
-        area = self.app.settings.get("regions", {}).get("mining_interact") or [0, 0, 0, 0]
+        area = self._region("mining_interact", [0, 0, 0, 0]) or [0, 0, 0, 0]
         if not (area[2] > area[0] and area[3] > area[1]):
             l, t, r, b = self.get_roblox_window_region()
             W, H = r - l, b - t

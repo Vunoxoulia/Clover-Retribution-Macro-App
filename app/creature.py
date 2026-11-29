@@ -457,9 +457,16 @@ class CreatureWatcher:
         self._last_hit = 0.0
         self._thread = None
 
+    @staticmethod
+    def area_of(c):
+        """The creature's search area, following the Roblox window if it moved (client_space)."""
+        import client_space as CS
+        a = list(CS.resolve(c, "area", [0, 0, 0, 0]) or [0, 0, 0, 0])
+        return a if len(a) == 4 and a[2] > a[0] and a[3] > a[1] else None
+
     def region(self, c):
-        a = list(c.get("area") or [0, 0, 0, 0])
-        if a[2] > a[0] and a[3] > a[1]:
+        a = self.area_of(c)
+        if a:
             return a
         return list(self.window_region()) if self.window_region else None
 
@@ -473,16 +480,15 @@ class CreatureWatcher:
         win = self.window_region() if self.window_region else None
         full = (win[2] - win[0], win[3] - win[1]) if win else None
         mask = None
+        has_area = self.area_of(c) is not None
         if win and img is not None and img.size:
-            a = list(c.get("area") or [0, 0, 0, 0])
-            if a[2] > a[0] and a[3] > a[1]:
+            if has_area:
                 if c.get("skip_me", True):
                     mask = self_mask(reg, win)
             else:
                 mask = view_mask(reg, win, c.get("skip_me", True))
             if mask is not None:
                 mask = mask[:img.shape[0], :img.shape[1]]
-        has_area = c.get("area") and c["area"][2] > c["area"][0] and c["area"][3] > c["area"][1]
         ok, pos, info = find_any(img, c, mask=mask, full_size=full, whole_view=not has_area)
         if info.get("box"):
             x1, y1, x2, y2 = info["box"]

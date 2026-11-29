@@ -131,6 +131,7 @@ class SmartMacroGUI(StartCheck):
         NAV_ICONS.setdefault("Target", "◎")
         self.nav.add_grouped(["Rotation", "Target", "Skill Combo", "Logs", "Items", "Timers", "Events", "Pop Up", "Settings",
                               "General"], {**NAV_GROUPS, "Settings": "Options", "Target": "Setup"})
+        self.nav.footer_button("⇆  Snap workspace", self.snap_workspace, pady=(0, 4))
         if self.on_back:
             self.nav.footer_button("←  Back to Menu", self.go_back)
         self._setup_lines = {}
@@ -307,6 +308,12 @@ class SmartMacroGUI(StartCheck):
         return f
 
     def _hide(self):
+        # Before a new spot is picked: bring the saved spots to where Roblox is now, so old and new spots share
+        # one layout (client_space / SmartMacroLogic.rebase_to_roblox).
+        try:
+            self.logic.rebase_to_roblox()
+        except Exception as e:
+            print(f"rebase before pick: {e}")
         self.root.withdraw()
         self.root.update()
         time.sleep(0.2)
