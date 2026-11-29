@@ -122,6 +122,14 @@ class TextTests(unittest.TestCase):
                                        "15,000 Gold.]"), 15000)
         self.assertIsNone(V.parse_price("Hey! What'd you need?"))
 
+    def test_money(self):
+        self.assertEqual(V.parse_money("2300 $"), 2300)
+        self.assertEqual(V.parse_money("50000$"), 50000)
+        self.assertEqual(V.parse_money("102,050 $"), 102050)
+        self.assertEqual(V.parse_money("50000S"), 50000)
+        self.assertIsNone(V.parse_money("500005"))
+        self.assertIsNone(V.parse_money(""))
+
     def test_spell_rows(self):
         self.assertEqual(V.parse_spell_row("Spatial Rapture (Lv 8, 74%)"), ("Spatial Rapture", 8, 74))
         self.assertEqual(V.parse_spell_row("Rift Snatch (Lv 0, 2%)"), ("Rift Snatch", 0, 2))

@@ -480,15 +480,10 @@ class LibraryLogic(RouteNav):
 
     def _read_gold(self, vp=None):
         vp = vp or self.vp()
-        import re
-        text = self._text(vp, G.MONEY_ROI)
-        m = re.search(r"(\d[\d,\.]*)\s*\$", text or "")
-        if m:
-            digits = re.sub(r"[^\d]", "", m.group(1))
-            if digits:
-                self.gold_est = int(digits)
-                return self.gold_est
-        return None
+        gold = V.parse_money(self._text(vp, G.MONEY_ROI))
+        if gold is not None:
+            self.gold_est = gold
+        return gold
 
     def _budget_ok(self, price):
         reserve = self._int_cfg("library_gold_reserve", 0)

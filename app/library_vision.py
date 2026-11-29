@@ -219,6 +219,16 @@ def is_personal_bank(text):
     return "personalbank" in norm(text)
 
 
+def parse_money(text):
+    """HUD money label: '2300 $', '50000$', '102,050 $' (the $ may be read as S or s). None if unreadable.
+    A number without a money sign is not trusted: a $ read as 5 or 8 would add a digit."""
+    m = re.search(r"(\d[\d,\.\s]*?)\s*[\$Ss§]", text or "")
+    if not m:
+        return None
+    digits = re.sub(r"[^\d]", "", m.group(1))
+    return int(digits) if digits else None
+
+
 _WORD_PRICES = (("fifteenthousand", 15000), ("tenthousand", 10000), ("fivethousand", 5000),
                 ("athousand", 1000), ("onethousand", 1000))
 
