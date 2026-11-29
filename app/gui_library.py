@@ -44,74 +44,30 @@ class LibraryPages:
         t.pack(side="left")
         return card, head, t
 
-    def _picture(self, parent, path, width=420):
-        from PIL import Image
-        try:
-            im = Image.open(path).convert("RGB")
-            pic = ctk.CTkImage(light_image=im, dark_image=im, size=(width, width * im.height // im.width))
-            ctk.CTkLabel(parent, text="", image=pic).pack(anchor="w", padx=10, pady=(0, 6))
-        except Exception as e:
-            print(f"Picture {os.path.basename(path)}: {e}")
-
     def _how_to_use(self, holder):
-        from ui_style import make_collapsible
-        card = ctk.CTkFrame(holder, **CARD)
-        card.pack(fill="x", padx=8, pady=(4, 5))
-        head = ctk.CTkFrame(card, fg_color="transparent"); head.pack(fill="x", padx=10, pady=(8, 2))
-        ctk.CTkLabel(head, text="How to use", font=(FONT, 15, "bold"), text_color="#1c8f52").pack(side="left")
-        body = ctk.CTkFrame(card, fg_color="transparent"); body.pack(fill="x")
-
-        def step(parent, n, title, text=""):
-            row = ctk.CTkFrame(parent, fg_color="transparent"); row.pack(fill="x", padx=10, pady=(4, 2))
-            ctk.CTkLabel(row, text=n, width=24, height=24, corner_radius=12, fg_color="#1c8f52",
-                         font=(FONT, 12, "bold"), text_color="#ffffff").pack(side="left", anchor="n", padx=(0, 8))
-            box = ctk.CTkFrame(row, fg_color="transparent"); box.pack(side="left", fill="x", expand=True)
-            ctk.CTkLabel(box, text=title, font=(FONT, 13, "bold"), anchor="w").pack(fill="x")
-            if text:
-                ctk.CTkLabel(box, text=text, font=(FONT, 12), text_color="#cfc6ab", anchor="w", justify="left",
-                             wraplength=360).pack(fill="x")
-
+        from ui_style import how_to_card, HOWTO_GREY, HOWTO_GREEN, HOWTO_START
         hk = self.settings.get("hotkeys", {}) or {}
         sync_key = (hk.get("test_find") or "f4").upper()
         start_key = (hk.get("start") or "f6").upper()
-
-        def button(text, color, hover, command):
-            # The real button, same look as everywhere else - so people can match it by sight.
-            ctk.CTkButton(body, text=text, width=160, height=30, corner_radius=8, font=(FONT, 12, "bold"),
-                          fg_color=color, hover_color=hover, command=command).pack(anchor="w", padx=42, pady=(2, 6))
-
-        here = os.path.dirname(os.path.abspath(__file__))
-
-        def caption(text):
-            ctk.CTkLabel(body, text=text, font=(FONT, 12, "bold"), anchor="w").pack(fill="x", padx=42, pady=(2, 2))
-
-        step(body, "1", "Click Snap workspace (optional)", "Roblox goes left, this window right - nothing covers "
-                                                           "the game.")
-        button("⇆ Snap workspace", "#34463d", "#2a3a33", self.snap_workspace)
-        step(body, "2", f"Go to the wisp and press {sync_key}", "Stand next to the wisp. It opens it, reads your "
-                                                                "moves and closes it. No gold is spent.")
-        button(f"Sync from wisp ({sync_key})", "#1c8f52", "#16743f", self.test_find_moves)
-        caption("Wait for this box, then press OK")
-        self._picture(body, os.path.join(here, "tutorial", "library_sync_done.png"))
-        ctk.CTkLabel(body, text="Your moves are now in Moves below. Untick the ones you don't want.",
-                     font=(FONT, 12), text_color="#cfc6ab", anchor="w", justify="left",
-                     wraplength=400).pack(fill="x", padx=42, pady=(0, 6))
-        step(body, "3", "Stand here before you start", "The built-in route needs this exact spot, direction "
-                                                       "and zoom (your own route: where you started recording).")
+        here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tutorial")
         builtin = self.logic._builtin_dir() or ""
-        for label, path in (("Go here (the red circle)", os.path.join(builtin, "stand_1.png")),
-                            ("Face this way", os.path.join(here, "tutorial", "library_start_spot.jpg")),
-                            ("Zoom out like this", os.path.join(builtin, "stand_2.png"))):
-            caption(label)
-            self._picture(body, path)
-        step(body, "4", f"Press Start ({start_key})", f"It walks to the wisp, studies and repeats. "
-                                                      f"{start_key} again stops it.")
-        button(f"▶  Start ({start_key})", "#1f9d55", "#187a43", self.toggle_macro)
-        ctk.CTkFrame(body, fg_color="transparent", height=4).pack()
-        make_collapsible(card, self.settings.get("library_howto_open", True),
-                         lambda is_open: self.settings.set("library_howto_open", bool(is_open)))
-        return card
-
+        steps = [
+            ("Click Snap workspace (optional)", "Roblox goes left, this window right - nothing covers the game.",
+             [("button", "⇆ Snap workspace", HOWTO_GREY, self.snap_workspace)]),
+            (f"Go to the wisp and press {sync_key}", "Stand next to the wisp. It opens it, reads your moves and "
+                                                     "closes it. No gold is spent.",
+             [("button", f"Sync from wisp ({sync_key})", HOWTO_GREEN, self.test_find_moves),
+              ("picture", "Wait for this box, then press OK", os.path.join(here, "library_sync_done.png")),
+              ("note", "Your moves are now in Moves below. Untick the ones you don't want.")]),
+            ("Stand here before you start", "The built-in route needs this exact spot, direction and zoom "
+                                            "(your own route: where you started recording).",
+             [("picture", "Go here (the red circle)", os.path.join(builtin, "stand_1.png")),
+              ("picture", "Face this way", os.path.join(here, "library_start_spot.jpg")),
+              ("picture", "Zoom out like this", os.path.join(builtin, "stand_2.png"))]),
+            (f"Press Start ({start_key})", f"It walks to the wisp, studies and repeats. {start_key} again stops it.",
+             [("button", f"▶  Start ({start_key})", HOWTO_START, self.toggle_macro)]),
+        ]
+        return how_to_card(holder, self.settings, "library_howto_open", steps)
     def _lib_step_text(self, n):
         if n == 1:
             menu = getattr(self, "route_menu", None)

@@ -16,9 +16,30 @@ import threading
 
 
 class RoutePages:
+    def _keys(self):
+        hk = self.settings.get("hotkeys", {}) or {}
+        return lambda name, default: (hk.get(name) or default).upper()
+
     def setup_mining_checklist(self):
+        from ui_style import how_to_card, HOWTO_GREY, HOWTO_GREEN, HOWTO_START
         holder = fast_scroll_frame(self.tabview.tab("Setup"))
-        steps = ((1, "Route", ("mining_route",), self._mining_route_step,
+        key = self._keys()
+        rec, test, start = key("record", "f9"), key("test_movement", "f2"), key("start", "f6")
+        how_to_card(holder, self.settings, "mining_howto_open", [
+            ("Click Snap workspace (optional)", "Roblox goes left, this window right - nothing covers the game.",
+             [("button", "⇆ Snap workspace", HOWTO_GREY, self.snap_workspace)]),
+            ("Record your route", "Or pick a ready route in Route below and skip this.",
+             [("button", "New", HOWTO_GREY, self._new_route),
+              ("note", "Give it a name, then go to Roblox and stand at your start spot."),
+              ("key", rec, "Start recording"),
+              ("key", "E", "Walk the loop. Tap E once at each ore. Pause a moment at corners."),
+              ("key", rec, "Stop recording - back at the start spot")]),
+            (f"Test the route ({test})", "Stand at the start spot. It walks the route once without mining.",
+             [("button", f"Test Path ({test})", HOWTO_GREY, lambda: self._run_test(self.logic.test_movement))]),
+            (f"Press Start ({start})", f"Stand at the start spot. It mines lap after lap. {start} again stops it.",
+             [("button", f"▶  Start ({start})", HOWTO_START, self.toggle_macro)]),
+        ])
+        steps =((1, "Route", ("mining_route",), self._mining_route_step,
                   lambda s: f"Route: {self.route_menu.get()}" if self._alive("route_menu") else "", None),
                  (2, "Ore times", (), self._mining_path_step,
                   lambda s: "Optional: check each ore's keys and mining time.", None))
@@ -411,7 +432,25 @@ class RoutePages:
     FISH_GREY = dict(height=28, font=(FONT, 12), fg_color="#34463d", hover_color="#2a3a33")
 
     def setup_fishing_checklist(self):
+        from ui_style import how_to_card, HOWTO_GREY, HOWTO_GREEN, HOWTO_START
         holder = fast_scroll_frame(self.tabview.tab("Setup"))
+        key = self._keys()
+        start = key("start", "f6")
+        how_to_card(holder, self.settings, "fishing_howto_open", [
+            ("Click Snap workspace (optional)", "Roblox goes left, this window right - nothing covers the game.",
+             [("button", "⇆ Snap workspace", HOWTO_GREY, self.snap_workspace)]),
+            ("Pick the click spot", "Click where it should click to cast and reel (on the water).",
+             [("button", "Pick click position", HOWTO_GREEN, lambda: self.pick_point("fishing_click_pos"))]),
+            ("Box the fishing bar", "Cast once by hand. While the minigame shows, drag a box around the bar.",
+             [("button", "Drag the minigame bar", HOWTO_GREEN, lambda: self.pick_region("minigame_bar"))]),
+            ("Pick the colours", "Still in the minigame: click the bar's colour, then the fish's colour.",
+             [("button", "Pick bar colour", HOWTO_GREEN, lambda: self.pick_color("bar_color")),
+              ("button", "Pick fish colour", HOWTO_GREEN, lambda: self.pick_color("fish_color"))]),
+            ("Test it", "In the minigame: the bar should follow the fish for a moment.",
+             [("button", "Test full tracking", HOWTO_GREEN, lambda: self._run_test(self.logic.test_detection))]),
+            (f"Press Start ({start})", f"It casts, plays the minigame and repeats. {start} again stops it.",
+             [("button", f"▶  Start ({start})", HOWTO_START, self.toggle_macro)]),
+        ])
         regions = lambda: self.settings.get("regions", {}) or {}
 
         def at(key):

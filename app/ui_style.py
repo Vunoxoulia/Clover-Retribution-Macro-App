@@ -47,6 +47,71 @@ def _fit_wrapped_labels():
 _fit_wrapped_labels()
 
 
+HOWTO_GREY = ("#34463d", "#2a3a33")
+HOWTO_GREEN = ("#1c8f52", "#16743f")
+HOWTO_START = ("#1f9d55", "#187a43")
+
+
+def show_picture(parent, path, width=420, padx=42):
+    """A picture from disk (missing file = nothing shown, printed to the log)."""
+    from PIL import Image
+    try:
+        im = Image.open(path).convert("RGB")
+        pic = ctk.CTkImage(light_image=im, dark_image=im, size=(width, width * im.height // im.width))
+        ctk.CTkLabel(parent, text="", image=pic).pack(anchor="w", padx=padx, pady=(0, 6))
+    except Exception as e:
+        print(f"Picture {os.path.basename(path)}: {e}")
+
+
+def how_to_card(holder, settings, open_key, steps, title="How to use", before=None):
+    """The numbered 'How to use' card every macro shows at the top of its setup page.
+
+    steps: list of (title, text, items). Each item is one of
+      ("button", label, (colour, hover), command) - the REAL button, same look as elsewhere, so it can be matched by sight
+      ("key", key, text)                          - a keyboard key drawn as a key cap, then what it does
+      ("picture", caption, path)
+      ("note", text)
+    """
+    card = ctk.CTkFrame(holder, **CARD)
+    card.pack(fill="x", padx=8, pady=(4, 5), **({"before": before} if before is not None else {}))
+    head = ctk.CTkFrame(card, fg_color="transparent"); head.pack(fill="x", padx=10, pady=(8, 2))
+    ctk.CTkLabel(head, text=title, font=(FONT, 15, "bold"), text_color="#1c8f52").pack(side="left")
+    body = ctk.CTkFrame(card, fg_color="transparent"); body.pack(fill="x")
+    for n, (step_title, text, items) in enumerate(steps, start=1):
+        row = ctk.CTkFrame(body, fg_color="transparent"); row.pack(fill="x", padx=10, pady=(6, 2))
+        ctk.CTkLabel(row, text=str(n), width=24, height=24, corner_radius=12, fg_color="#1c8f52",
+                     font=(FONT, 12, "bold"), text_color="#ffffff").pack(side="left", anchor="n", padx=(0, 8))
+        box = ctk.CTkFrame(row, fg_color="transparent"); box.pack(side="left", fill="x", expand=True)
+        ctk.CTkLabel(box, text=step_title, font=(FONT, 13, "bold"), anchor="w").pack(fill="x")
+        if text:
+            ctk.CTkLabel(box, text=text, font=(FONT, 12), text_color="#cfc6ab", anchor="w", justify="left",
+                         wraplength=400).pack(fill="x")
+        for item in items:
+            kind = item[0]
+            if kind == "button":
+                _, label, (col, hover), cmd = item
+                ctk.CTkButton(body, text=label, width=170, height=30, corner_radius=8, font=(FONT, 12, "bold"),
+                              fg_color=col, hover_color=hover, command=cmd).pack(anchor="w", padx=42, pady=(2, 6))
+            elif kind == "key":
+                _, key, what = item
+                line = ctk.CTkFrame(body, fg_color="transparent"); line.pack(fill="x", padx=42, pady=(2, 6))
+                ctk.CTkLabel(line, text=key.upper(), width=44, height=30, corner_radius=6, fg_color="#e8dfc5",
+                             text_color="#15201b", font=(FONT, 13, "bold")).pack(side="left")
+                ctk.CTkLabel(line, text=what, font=(FONT, 12), text_color="#cfc6ab", anchor="w", justify="left",
+                             wraplength=330).pack(side="left", padx=8)
+            elif kind == "picture":
+                _, caption, path = item
+                ctk.CTkLabel(body, text=caption, font=(FONT, 12, "bold"), anchor="w").pack(fill="x", padx=42,
+                                                                                          pady=(2, 2))
+                show_picture(body, path)
+            elif kind == "note":
+                ctk.CTkLabel(body, text=item[1], font=(FONT, 12), text_color="#cfc6ab", anchor="w", justify="left",
+                             wraplength=400).pack(fill="x", padx=42, pady=(0, 6))
+    ctk.CTkFrame(body, fg_color="transparent", height=4).pack()
+    make_collapsible(card, settings.get(open_key, True), lambda is_open: settings.set(open_key, bool(is_open)))
+    return card
+
+
 def sound_picker(parent, kind):
     import os, shutil
     from tkinter import filedialog

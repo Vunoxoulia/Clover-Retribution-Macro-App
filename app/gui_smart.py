@@ -381,10 +381,30 @@ class SmartMacroGUI(StartCheck):
             a["frame"].pack_configure(**({"before": b["frame"]} if delta < 0 else {"after": b["frame"]}))
             self._refresh_ranks()
 
+    def _how_to_use(self, p, rot):
+        from ui_style import how_to_card, HOWTO_GREY, HOWTO_GREEN, HOWTO_START
+        start = str(self.cfg.get("hotkey") or "f6").upper()
+        how_to_card(p, self.settings, "skill_howto_open", [
+            ("Click Snap workspace (optional)", "Roblox goes left, this window right - nothing covers the game.",
+             [("button", "⇆ Snap workspace", HOWTO_GREY, self.snap_workspace)]),
+            ("Find your hotbar", "Finds your skill hotbar in Roblox. Not right? Use Hotbar region and drag a box "
+                                 "around your skill slots.",
+             [("button", "Auto find hotbar", HOWTO_GREEN, self.auto_tune),
+              ("button", "Hotbar region", HOWTO_GREEN, lambda: self.pick_region(rot, "region"))]),
+            ("Snapshot your skills", "Wait until ALL your skills are ready (no cooldown), then click this.",
+             [("button", "Snapshot all", HOWTO_GREEN, self.snapshot_all)]),
+            ("Turn it on and test", "Switch Enabled on (next to AFK Skill Rotation below), then Test. Logs shows "
+                                    "what it would cast.",
+             [("button", "Test", HOWTO_GREY, self.test_rotation)]),
+            (f"Press Start ({start})", f"It casts your ready skills, top of the list first. {start} again stops it.",
+             [("button", f"▶  Start ({start})", HOWTO_START, self.toggle_with_check)]),
+        ])
+
     def build_rotation(self):
         rot = self.cfg["rotation"]
         p = self._page("Rotation")
-        top = ctk.CTkFrame(p, **CARD); top.pack(fill="x", pady=4)
+        self._how_to_use(p, rot)
+        top =ctk.CTkFrame(p, **CARD); top.pack(fill="x", pady=4)
         head = ctk.CTkFrame(top, fg_color="transparent"); head.pack(fill="x", padx=10, pady=(8, 0))
         t = ctk.CTkLabel(head, text="AFK Skill Rotation", font=(FONT, 16, "bold"), text_color="#1c8f52")
         t.pack(side="left")
