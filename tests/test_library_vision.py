@@ -200,6 +200,12 @@ class TextTests(unittest.TestCase):
         self.assertEqual(info["xp"], 34)
         self.assertEqual(info["level"], 8)
         self.assertEqual(info["progress"], (691, 880))
+        info = V.parse_results_body("Score 104 / 100 Best streak 42 Taken 49 Missed 1 Clover XP +13 (2.9% of a level) "
+                                    "Spatial Library bonus +11% Tired eyes: past 10 sessions today, studying gives "
+                                    "half. Lv 0 to Lv 1 70 / 450")
+        self.assertEqual(info["score"], 104)
+        self.assertTrue(info["tired"])
+        self.assertEqual(info["progress"], (70, 450))
         info = V.parse_results_body("Score 100 / 100 Clover XP +12 Clover level up! Now Lv 9 Clover level Lv 9 (max)")
         self.assertEqual(info["level_up"], 9)
         self.assertEqual(info["max_level"], 9)

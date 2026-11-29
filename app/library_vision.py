@@ -387,6 +387,9 @@ def parse_results_body(text):
         m = re.search(pat, t, re.IGNORECASE)
         if m:
             out[key] = int(m.group(1))
+    # "Tired eyes: past 10 sessions today, studying gives half."
+    if "tiredeyes" in norm(t) or "giveshalf" in norm(t):
+        out["tired"] = True
     m = re.search(r"lv\s*(\d+)\s*to\s*lv\s*(\d+)", t, re.IGNORECASE)
     if m:
         out["level"] = int(m.group(1))

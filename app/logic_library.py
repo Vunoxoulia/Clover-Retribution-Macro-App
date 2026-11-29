@@ -21,6 +21,12 @@ from utils import RobloxInputDriver, is_roblox_title
 from settings import get_base_path
 
 STUDY_SECONDS = 45.0
+# Clover clicks: Roblox only sees the cursor over a clover a frame or two after it got there, so the cursor
+# slides in, rests, then clicks with a hold Roblox can't miss. (A jump + instant click was often ignored.)
+CLOVER_GLIDE = 0.04      # s to slide to the clover
+CLOVER_REST = 0.035      # s to rest on it before pressing
+CLOVER_HOLD = 0.045      # s the button stays down
+CLOVER_RECLICK = 0.4     # s before the same spot is clicked again
 TIERS = ("t1", "t2")
 MODES = ("focus", "rotate")
 POLICIES = ("list_order", "lowest_level")
@@ -782,6 +788,23 @@ class LibraryLogic(RouteNav):
         self.play_minigame(vp)
         return "RESULTS"
 
+    def _click_clover(self, x, y):
+        """Slide to (x, y), rest so Roblox sees the cursor over the clover, wiggle 1 px, then click."""
+        with RobloxInputDriver._lock:
+            try:
+                sx, sy = RobloxInputDriver._mouse.position
+            except Exception:
+                sx, sy = x, y
+            steps = 3
+            for k in range(1, steps + 1):
+                RobloxInputDriver.move_to(int(sx + (x - sx) * k / steps), int(sy + (y - sy) * k / steps))
+                time.sleep(CLOVER_GLIDE / steps)
+            RobloxInputDriver.move_to(x + 1, y)
+            time.sleep(0.012)
+            RobloxInputDriver.move_to(x, y)
+            time.sleep(CLOVER_REST)
+            return RobloxInputDriver.click_at(x, y, duration=CLOVER_HOLD, guard=True)
+
     def play_minigame(self, vp):
         cell, near = max(8, vp.px(16)), vp.px(30)
         counts = {"red": 0, "gold": 0, "silver": 0}
@@ -828,7 +851,9 @@ class LibraryLogic(RouteNav):
                         first[1] = t0
                     if t0 - seen_at[key][0] > 2.5:
                         continue
-                    if any(abs(x - px) < near and abs(y - py) < near and t0 - pt < 0.15 for px, py, pt in recent):
+                    # Just clicked here: give the game time to take it away (fade) before clicking it again.
+                    if any(abs(x - px) < near and abs(y - py) < near and t0 - pt < CLOVER_RECLICK
+                           for px, py, pt in recent):
                         continue
                     fresh.append((x, y, kind))
                 if len(seen_at) > 400:
@@ -836,13 +861,13 @@ class LibraryLogic(RouteNav):
                 fresh.sort(key=lambda c: (c[0] - last_xy[0]) ** 2 + (c[1] - last_xy[1]) ** 2)
                 for x, y, kind in fresh[:2]:
                     ax, ay = vp.to_abs(x, y)
-                    if RobloxInputDriver.click_at(ax, ay, duration=0.025, guard=True):
+                    if self._click_clover(ax, ay):
                         counts[kind] += 1
-                        recent.append((x, y, t0))
+                        recent.append((x, y, time.perf_counter()))
                         last_xy = (x, y)
                     else:
                         skipped += 1
-                recent = [r for r in recent if t0 - r[2] < 0.3]
+                recent = [r for r in recent if time.perf_counter() - r[2] < 0.6]
                 if t0 - last_log >= 5.0:
                     last_log = t0
                     left = f", {frac * STUDY_SECONDS:.0f} s left" if frac is not None else ""
@@ -922,6 +947,9 @@ class LibraryLogic(RouteNav):
         if "xp" in info:
             parts.append(f"+{info['xp']} clover XP")
         self.app.log(f"Study finished: {name}" + (" - " + ", ".join(parts) if parts else ""))
+        if info.get("tired") and not getattr(self, "_tired_noted", False):
+            self._tired_noted = True
+            self.app.log("   Tired eyes: after 10 studies today the game gives only half the clover XP.")
         update = {}
         if "progress" in info and "level" in info:
             have, need = info["progress"]
