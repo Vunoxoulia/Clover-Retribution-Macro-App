@@ -783,9 +783,6 @@ class LibraryLogic(RouteNav):
         return "RESULTS"
 
     def play_minigame(self, vp):
-        st = self.app.settings
-        silver = (st.get("clover_colors") or {}).get("silver", self.DEFAULT_CLOVER_COLORS["silver"])
-        silver_tol = (st.get("clover_tolerances") or {}).get("silver", self.DEFAULT_CLOVER_TOLERANCES["silver"])
         cell, near = max(8, vp.px(16)), vp.px(30)
         counts = {"red": 0, "gold": 0, "silver": 0}
         seen_at, recent = {}, []
@@ -820,7 +817,7 @@ class LibraryLogic(RouteNav):
                     RobloxInputDriver.click_at(x, y, duration=0.03, guard=True)
                     break
                 fresh = []
-                for x, y, kind, _ in V.find_clovers(img, vp, silver, silver_tol):
+                for x, y, kind, _ in V.find_clovers(img, vp):
                     key = (x // cell, y // cell)
                     first = seen_at.get(key)
                     if first is None or t0 - first[1] > 0.4:

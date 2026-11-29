@@ -56,9 +56,21 @@ def _dark_fraction(frame, vp, r, full=False):
     return float((band.max(axis=-1) < 15).mean())
 
 
+def _dark_rows(frame, vp, r, full=False):
+    """Share of the rows in a band that are (almost) completely black."""
+    x1, y1, x2, y2 = vp.lrect(r, full)
+    band = frame[y1:y2:2, x1:x2:4, :3]
+    if band.size == 0:
+        return 0.0
+    per_row = (band.max(axis=-1) < 15).mean(axis=1)
+    return float((per_row >= 0.97).mean())
+
+
 def letterbox(frame, vp):
-    """Black bars above and below the picture = the study minigame (or its results)."""
-    if _dark_fraction(frame, vp, G.LETTERBOX_TOP, full=True) < 0.97:
+    """Black bars above and below the picture = the study minigame (or its results).
+    The top bar is judged row by row: the macro's own status badge (a ~30 px strip drawn over Roblox)
+    can sit inside it, so only most rows - not all pixels - have to be black."""
+    if _dark_rows(frame, vp, G.LETTERBOX_TOP, full=True) < 0.6:
         return False
     return all(_dark_fraction(frame, vp, r, full=True) >= 0.95 for r in G.LETTERBOX_BOTTOM)
 
@@ -119,20 +131,19 @@ def timer_fraction(frame, vp):
 
 
 # --- clovers ------------------------------------------------------------------------------------------------
-def clover_masks(sub, silver=None, silver_tol=5):
+def clover_masks(sub):
     s = sub.astype(np.int16)
     b, g, r = s[..., 0], s[..., 1], s[..., 2]
     red = (b >= 10) & (b <= 80) & (g >= 30) & (g <= 105) & (r >= 155) & (r <= 240) & (r - g > 85)
     gold = (b <= 110) & (g >= 105) & (g <= 215) & (r >= 190) & (r - b > 125)
-    out = {"red": red, "gold": gold}
-    if silver is not None:
-        rr, gg, bb = (int(v) for v in silver[:3])
-        t = int(silver_tol)
-        out["silver"] = ((np.abs(r - rr) <= t) & (np.abs(g - gg) <= t) & (np.abs(b - bb) <= t))
-    return out
+    # Silver ~(160-176, 168-184, 168-184) RGB: a cool grey (green and blue a bit above red). The library's walls,
+    # floor and pillars are warm (red above green), so they don't match.
+    silver = (r >= 140) & (r <= 205) & (g - r >= 2) & (g - r <= 28) & (b - r >= -2) & (b - r <= 28) & \
+        (np.abs(g - b) <= 14)
+    return {"red": red, "gold": gold, "silver": silver}
 
 
-def find_clovers(frame, vp, silver=None, silver_tol=5, stride=2):
+def find_clovers(frame, vp, stride=2):
     """Clover targets as [(x, y, kind, area)] in client pixels. Ignores the study panel and the black bars."""
     y1, y2 = vp.ly(G.CLOVER_SEARCH_Y[0]), vp.ly(G.CLOVER_SEARCH_Y[1])
     sub = np.ascontiguousarray(frame[y1:y2:stride, ::stride, :3])
@@ -145,7 +156,7 @@ def find_clovers(frame, vp, silver=None, silver_tol=5, stride=2):
     lo, hi = 60 * scale2, 1200 * scale2
     kernel = np.ones((3, 3), np.uint8)
     out = []
-    for kind, mask in clover_masks(sub, silver, silver_tol).items():
+    for kind, mask in clover_masks(sub).items():
         m = mask.astype(np.uint8) * 255
         m[py1:py2, px1:px2] = 0
         m = cv2.morphologyEx(m, cv2.MORPH_OPEN, kernel)

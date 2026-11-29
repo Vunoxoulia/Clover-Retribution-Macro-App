@@ -31,6 +31,10 @@ EXPECT = {
     "study_two_clovers_0137": (V.STUDY, [], (0.0, 0.15)),
     "study_castle_0347": (V.STUDY, [(733, 797)], (0.85, 0.95)),
     "study_restart_0432": (V.STUDY, [], (0.9, 1.0)),
+    # From the player's own run (1920x991 client, the macro's status badge drawn in the top black bar,
+    # plus the debug boxes the macro draws): a silver and a red clover, then a red one.
+    "study_badge_silver_live": (V.STUDY, [(737, 787), (1370, 690)], (0.85, 0.95)),
+    "study_badge_live": (V.STUDY, [(1244, 372)], (0.5, 0.6)),
     "results_village_0141": (V.RESULTS, [], None),
     "results_castle_0429": (V.RESULTS, [], None),
     "results_no_gold_shot": (V.RESULTS, [], None),
@@ -75,6 +79,20 @@ class FrameTests(unittest.TestCase):
                 small = cv2.resize(img, (w, h), interpolation=cv2.INTER_AREA)
                 with self.subTest(name=name, width=w):
                     self.assertEqual(V.classify(small, vp_of(small)), state)
+
+    def test_status_badge_in_black_bar(self):
+        """The macro's own badge is drawn 70 px below the Roblox window's top: inside the top black bar, at a
+        different height with or without a title bar. It must not hide the minigame / results."""
+        for name, img, (state, _, _) in self._each():
+            if state not in (V.STUDY, V.RESULTS) or "live" in name:   # live shots already have the real badge
+                continue
+            for top in (33, 70, 100):
+                fake = img.copy()
+                cv2.rectangle(fake, (560, top), (1360, top + 32), (40, 35, 31), -1)
+                cv2.putText(fake, "> Picking Rift Snatch (Lv 0, 7%) - what the macro saw: C:/Users/...",
+                            (575, top + 23), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (239, 236, 233), 2)
+                with self.subTest(name=name, badge_top=top):
+                    self.assertEqual(V.classify(fake, vp_of(fake)), state)
 
     def test_clovers(self):
         for name, img, (state, must, _) in self._each():
