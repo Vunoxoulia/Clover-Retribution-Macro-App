@@ -211,35 +211,64 @@ class LibraryLogic(RouteNav):
     def _col_crop(self, vp):
         return self.utils.capture_screen_bgr(vp.arect(G.OPTIONS_COL))
 
+    def _settle(self, vp, timeout=1.2):
+        """Wait until the option list stops moving (Roblox scrolls smoothly, a bit after the wheel)."""
+        end = time.perf_counter() + timeout
+        prev = self._col_crop(vp)
+        while self.alive() and time.perf_counter() < end:
+            time.sleep(0.08)
+            cur = self._col_crop(vp)
+            if not V.column_changed(prev, cur):
+                return True
+            prev = cur
+        return False
+
     def _scroll(self, vp, notches):
+        """Wheel `notches` (> 0 = up) one at a time over the option list, letting it settle after each."""
         x, y = vp.pt(*G.OPTIONS_CENTER)
         step = 1 if notches > 0 else -1
-        with RobloxInputDriver._lock:
-            RobloxInputDriver.glide_to(x, y, 0.1)
-            time.sleep(0.05)
-            for _ in range(abs(int(notches))):
+        for _ in range(abs(int(notches))):
+            if not self.alive():
+                return
+            with RobloxInputDriver._lock:
+                RobloxInputDriver.glide_to(x, y, 0.08)
+                time.sleep(0.03)
                 RobloxInputDriver.wheel(step)
-                time.sleep(0.015)
-        time.sleep(0.25)
+            time.sleep(0.12)
+            self._settle(vp)
 
-    def _scroll_until_still(self, vp, notches, max_bursts=3):
-        for _ in range(max_bursts):
+    def _scroll_to_top(self, vp, max_notches=25):
+        for _ in range(max_notches):
             if not self.alive():
                 return False
             before = self._col_crop(vp)
-            self._scroll(vp, notches)
+            self._scroll(vp, +1)
             if not V.column_changed(before, self._col_crop(vp)):
                 return True
         return False
 
+    def _rows_back(self, vp, tries=12):
+        """The list can be scrolled past its last row (empty space). Wheel up until buttons show again."""
+        rows = self.option_rows(vp)
+        for _ in range(tries):
+            if rows or not self.alive():
+                break
+            self._scroll(vp, +1)
+            rows = self.option_rows(vp)
+        return rows
+
     def scan_list(self, vp, want=None):
-        """Scroll to the top, then page down. Returns (row of the wanted spell or None, [(name, lv, pct)])."""
-        self._scroll_until_still(vp, +10)
+        """Scroll to the top, then one wheel notch at a time down to "Nevermind.".
+        Returns (row of the wanted spell or None, [(name, lv, pct)])."""
+        self._scroll_to_top(vp)
         seen, last_key = [], None
-        for _ in range(10):
+        for _ in range(40):
             if not self.alive():
                 break
-            rows = self.stable_rows(1.5, vp)
+            rows = self.option_rows(vp)
+            if not rows:
+                self._rows_back(vp)
+                break
             for r in rows:
                 p = V.parse_spell_row(r["text"])
                 if not p:
@@ -254,13 +283,13 @@ class LibraryLogic(RouteNav):
             if key == last_key:
                 break
             last_key = key
-            self._scroll(vp, -3)
+            self._scroll(vp, -1)
         return None, seen
 
     def _leave_dialogue(self, vp=None):
         """Click "Nevermind." (scrolling down to it) and wait until the dialogue is gone."""
         vp = vp or self.vp()
-        for _ in range(8):
+        for _ in range(24):
             if not self.alive():
                 return False
             st = self.screen_state()[0]
@@ -277,8 +306,8 @@ class LibraryLogic(RouteNav):
                 self._click(leave["x"], leave["y"])
                 return self._wait_state(lambda s: s != V.DIALOGUE, 3.0) != V.DIALOGUE
             if rows:
-                self._scroll(vp, -3)
-            else:
+                self._scroll(vp, -1)
+            elif not self._rows_back(vp, tries=6):
                 time.sleep(0.4)
         return False
 
@@ -543,16 +572,41 @@ class LibraryLogic(RouteNav):
                     break
         if not route:
             self.app.log("No route - assuming you're standing next to the wisp / librarian.")
-            return
+            return False
         seg = route["segments"][0] if route["segments"] else route["return"]
-        seg = dict(seg, events=[e for e in seg["events"] if str(e[1]).lower() != "e"])
         self.handle_ok_popup()
         self.app.log(f"Walking to the wisp (route '{label}')...")
-        self.play_segment(seg, label="wisp", alive=self.alive)
+        # The route is played as recorded, E presses included: when you recorded it, the dialogue opened on one
+        # of those E presses and froze your character, so the rest of the walk did nothing. The same happens
+        # here - the walk stops the moment the dialogue shows (otherwise it would walk on, past the wisp).
+        opened = threading.Event()
+        done = threading.Event()
+
+        def watch():
+            while not done.is_set() and self.alive():
+                try:
+                    if self.screen_state()[0] == V.DIALOGUE:
+                        opened.set()
+                        return
+                except Exception:
+                    pass
+                time.sleep(0.15)
+        watcher = threading.Thread(target=watch, daemon=True)
+        watcher.start()
+        try:
+            self.play_segment(seg, label="wisp", alive=lambda: self.alive() and not opened.is_set())
+        finally:
+            done.set()
+        if opened.is_set():
+            self.app.log("The dialogue opened on the way - stopped walking.")
+            return True
         self._wait_still(alive=self.alive)
+        return False
 
     def _st_move(self):
-        self._play_route(back=self._after_leave)
+        if self._play_route(back=self._after_leave):
+            self._open_retried = False
+            return "TIER"
         return "OPEN"
 
     # --- OPEN_DIALOGUE ------------------------------------------------------------------------------------------
@@ -564,6 +618,8 @@ class LibraryLogic(RouteNav):
                 return "TIER"
             if st in (V.STUDY, V.RESULTS):
                 return st
+            if not self.alive():
+                return "START"
             self._tap("e")
             st = self._wait_state(lambda s: s == V.DIALOGUE, 0.9)
             if st == V.DIALOGUE:
@@ -578,7 +634,7 @@ class LibraryLogic(RouteNav):
         raise StopLibrary("couldn't talk to the wisp / librarian - check that the route ends right next to it.")
 
     def _st_reset_dialogue(self):
-        rows = self.stable_rows(2.5)
+        rows = self.stable_rows(2.5) or self._rows_back(self.vp(), tries=6)
         if not rows:
             st = self._wait_state(lambda s: s != V.DIALOGUE, 5.0)
             if st in (V.STUDY, V.RESULTS):
@@ -595,7 +651,7 @@ class LibraryLogic(RouteNav):
 
     # --- SELECT_TIER ------------------------------------------------------------------------------------------
     def _st_tier(self):
-        rows = self.stable_rows(5.0)
+        rows = self.stable_rows(5.0) or self._rows_back(self.vp(), tries=6)
         if not rows:
             raise StepFailed("no dialogue buttons showed up")
         if any(V.is_personal_bank(r["text"]) for r in rows):
@@ -979,13 +1035,18 @@ class LibraryLogic(RouteNav):
         if self.running:
             self.app.log("Stop the macro first.")
             return False
+        if getattr(self, "_test_active", False):
+            self.app.log("A test is already running - wait for it, or press Start/Stop to cancel it.")
+            return False
         if not self.wait_focus_for_test():
             return False
+        self._test_active = True
         self.test_running = True
         self._alive_fn = lambda: self.test_running and not self.running
         return True
 
     def _test_end(self):
+        self._test_active = False
         self.test_running = False
         self._alive_fn = lambda: self.running
 
@@ -1042,9 +1103,11 @@ class LibraryLogic(RouteNav):
         if not self._test_begin():
             return
         try:
-            self.app.log(f"--- Test Path: walking to the wisp (route '{self.active_route() or 'none'}', E removed) ---")
-            self._play_route()
-            self.app.log("Arrived at the end of the recorded path.")
+            self.app.log(f"--- Test Path: walking to the wisp (route '{self.active_route() or 'none'}') ---")
+            if self._play_route():
+                self.app.log("--- Test Path: the dialogue opened - the route reaches the wisp.")
+            else:
+                self.app.log("--- Test Path: arrived at the end of the recorded path (no dialogue opened on the way).")
         except Exception as e:
             self.app.log(f"Test Path error: {e}")
         finally:
@@ -1066,7 +1129,7 @@ class LibraryLogic(RouteNav):
                 if self._wait_state(lambda s: s == V.DIALOGUE, 1.5) != V.DIALOGUE:
                     say("The dialogue didn't open - stand next to the wisp / librarian (or use the Full test).")
                     return result
-            rows = self.stable_rows(5.0)
+            rows = self.stable_rows(5.0) or self._rows_back(self.vp(), tries=12)
             if any(V.parse_spell_row(r["text"]) for r in rows):
                 vp = self.vp()
             else:

@@ -57,7 +57,8 @@ class LibraryPages:
                          "Test Path (F3)", self.logic.test_path,
                          f"Record the route from the spot where 'Leave' leaves you standing to the wisp: stand there, "
                          f"press {self.logic.rec_key()}, walk to the wisp, press {self.logic.rec_key()}. Start the macro "
-                         "from that same spot. E presses in the route are ignored - the macro presses E itself.")
+                         "from that same spot. Tap E at the end like you normally would: the walk stops as soon as "
+                         "the dialogue opens.")
         row = ctk.CTkFrame(body, fg_color="transparent"); row.pack(fill="x", padx=15, pady=(6, 2))
         ctk.CTkLabel(row, text="Library", font=(FONT, 13, "bold")).pack(side="left", padx=(0, 8))
         loc = ctk.CTkSegmentedButton(row, values=list(LOCATION_LABELS.values()), font=(FONT, 12, "bold"),
@@ -512,7 +513,12 @@ class LibraryPages:
                 from tkinter import messagebox
                 title = f"{name} - done" if res["ok"] else f"{name} - results"
                 self.root.after(0, lambda: messagebox.showinfo(title, "\n\n".join(res["lines"]), parent=self.root))
-        threading.Thread(target=run, daemon=True).start()
+        if self._test_busy():
+            self.log("A test is already running - wait for it, or press Start/Stop to cancel it.")
+            return
+        # Registered as the running test, so Start/Stop (F6) cancels the sync instead of starting the macro on top.
+        self._test_thread = threading.Thread(target=run, daemon=True)
+        self._test_thread.start()
 
     # ------------------------------------------------------------------------------------------------------
     # Statistics
