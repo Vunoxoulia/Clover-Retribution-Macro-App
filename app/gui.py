@@ -1235,9 +1235,10 @@ class SpatialGUI(StartCheck, LibraryPages, RoutePages, PopupPages):
             if "Mining" in self.root.title():
                 display_names.update({"test_btn": "Test Prompt", "test_movement": "Test Path"})
             elif "Library" in self.root.title():
-                display_names.update({"test_btn": "Test Dialogue", "test_path": "Test Path", "test_find": "Find moves (list open)",
-                                      "test_full": "Full test (route + moves)",
-                                      "test_open": "Test opening (space + E)"})
+                display_names.update({"test_btn": "Test screen", "test_path": "Test Path",
+                                      "test_find": "Sync moves (at the wisp)",
+                                      "test_full": "Sync moves (walk there)",
+                                      "test_open": "Test talking (E)"})
             display_names.update({a: label for a, _, label, _ in extra})
             label_text = display_names.get(a, a.replace("_", " ").capitalize())
             ctk.CTkLabel(f, text=label_text, width=120, font=(FONT, 12, "bold"), anchor="w").pack(side="left", padx=10, pady=6)
@@ -1492,7 +1493,7 @@ class SpatialGUI(StartCheck, LibraryPages, RoutePages, PopupPages):
 
     def save_region(self, key, x1, y1, x2, y2):
         self.root.deiconify(); self.settings.settings["regions"][key] = [x1, y1, x2, y2]; self.settings.save()
-        if key == "score":
+        if key == "score" and hasattr(self, "_show_clover_region"):
             self._show_clover_region()
         if key == "mining_interact" and hasattr(self, "interact_area_lbl"):
             self._show_interact_area()

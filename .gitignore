@@ -137,3 +137,6 @@ links_cache.txt
 
 # everything the user saved (settings, routes, pictures, sounds) lives in data/
 data/
+
+# gameplay screenshots for the Library tests (they show the player's name) - kept local
+tests/frames/

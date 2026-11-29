@@ -1,14 +1,26 @@
 import atexit
+import copy
 import json
 import os
+import re
 import shutil
 import sys
 import threading
 
 _SAVE_LOCK = threading.RLock()
+# Guards the in-memory settings dicts (shared by every SpatialSettings of a file). Worker threads
+# change settings while a save is running; the save takes a snapshot under this lock.
+_DATA_LOCK = threading.RLock()
+# One lock per settings file for the disk write. Never held together with _DATA_LOCK.
+_IO_LOCKS = {}
 SAVE_DELAY = 0.5
 _PENDING = {}
 _FLUSHERS = {}
+
+
+def _io_lock(path):
+    with _SAVE_LOCK:
+        return _IO_LOCKS.setdefault(path, threading.Lock())
 
 
 def flush_all():
@@ -26,7 +38,21 @@ def flush_all():
 atexit.register(flush_all)
 
 
-SETTINGS_VERSION = 1
+SETTINGS_VERSION = 2
+
+LIBRARY_DEFAULTS = {
+    "library_moves": [],
+    "library_stats": {},
+    "library_tier": "t1",
+    "library_mode": "focus",
+    "library_rotate_every": 1,
+    "library_policy": "list_order",
+    "library_gold_reserve": 0,
+    "library_max_session_gold": 1000,
+    "library_location": "spatial_library",
+    "library_return_route": "",
+    "library_ctrl1_after_leave": True,
+}
 
 
 def fill_defaults(s):
@@ -34,6 +60,9 @@ def fill_defaults(s):
     for action, key in (("test_path", "f3"), ("test_find", "f4"), ("test_full", "f5"),
                         ("test_open", "f7"), ("record", "f9")):
         hk.setdefault(action, key)
+    for k, v in LIBRARY_DEFAULTS.items():
+        if k not in s:
+            s[k] = copy.deepcopy(v)
 
 
 def _migrate_1(s):
@@ -43,7 +72,40 @@ def _migrate_1(s):
         hk["test_open"] = "f7"
 
 
-MIGRATIONS = {1: _migrate_1}
+def clean_move_name(name):
+    """'Spatial Rapture (Lv 8, 74%)' -> 'Spatial Rapture'."""
+    return re.sub(r"\s*\(\s*lv\b.*$", "", str(name or ""), flags=re.IGNORECASE).strip()
+
+
+def _migrate_2(s):
+    """Library v2: the move list comes from the NPC; the hotbar gold check is gone.
+    Old keys stay in the file (rollback to 6.5.x keeps working); new code reads only the new ones."""
+    names = s.get("move_names") or []
+    flags = s.get("train_moves") or []
+    stats = s.get("move_stats") or []
+    moves, seen = [], set()
+    lib_stats = s.get("library_stats") if isinstance(s.get("library_stats"), dict) else {}
+    for i, raw in enumerate(names):
+        name = clean_move_name(raw)
+        if not name or name.lower() in seen:
+            continue
+        seen.add(name.lower())
+        on = bool(flags[i]) if i < len(flags) else True
+        moves.append({"name": name, "enabled": on, "level": None, "pct": None, "maxed": False, "last_seen": None})
+        try:
+            gold = int(stats[i] or 0) if i < len(stats) else 0
+        except (TypeError, ValueError):
+            gold = 0
+        if gold:
+            lib_stats.setdefault(name, {"gold": gold, "studies": gold // 250, "xp": 0})
+    if not s.get("library_moves"):
+        s["library_moves"] = moves
+    s["library_stats"] = lib_stats
+    if "library_mode" not in s:
+        s["library_mode"] = "rotate" if s.get("train_in_order") else "focus"
+
+
+MIGRATIONS = {1: _migrate_1, 2: _migrate_2}
 
 
 def get_app_path():
@@ -271,20 +333,33 @@ class SpatialSettings:
             t.cancel()
         self._write()
 
+    def _snapshot(self):
+        # Older code still changes the dict without the lock, so a copy can hit "dict changed size";
+        # a few quick retries are enough because those changes are tiny.
+        for _ in range(10):
+            try:
+                with _DATA_LOCK:
+                    return copy.deepcopy(self.settings)
+            except RuntimeError:
+                continue
+        return None
+
     def _write(self):
         with _SAVE_LOCK:
             _PENDING.pop(self.filename, None)
+        snap = self._snapshot()
+        if snap is None:
+            print("Settings were busy - saving again in a moment.")
+            self.save()
+            return
+        try:
+            text = json.dumps(snap, indent=4)
+        except (TypeError, ValueError) as e:
+            print(f"Error saving settings: {e}")
+            return
+        with _io_lock(self.filename):
             tmp = f"{self.filename}.{threading.get_ident()}.tmp"
             try:
-                text = None
-                for _ in range(3):
-                    try:
-                        text = json.dumps(self.settings, indent=4)
-                        break
-                    except RuntimeError:
-                        continue
-                if text is None:
-                    return
                 with open(tmp, 'w', encoding='utf-8') as f:
                     f.write(text)
                 if os.path.exists(self.filename):
@@ -304,5 +379,13 @@ class SpatialSettings:
         return self.settings.get(key, default)
 
     def set(self, key, value):
-        self.settings[key] = value
+        with _DATA_LOCK:
+            self.settings[key] = value
         self.save()
+
+    def mutate(self, fn):
+        """Run fn(settings_dict) under the settings lock, then save. Returns what fn returns."""
+        with _DATA_LOCK:
+            out = fn(self.settings)
+        self.save()
+        return out

@@ -6,11 +6,13 @@ import zipfile
 
 FORMAT = 1
 
-LIBRARY_KEYS = ("move_names", "train_moves", "gold_move_slots", "dialog_mode", "dialog_wait",
-                "after_training_wait", "manual_moves", "positions", "gold_hotbar", "gold_mode",
-                "hide_chat_in_minigame", "minigame_threshold", "clover_colors", "clover_tolerances",
-                "color_tolerance", "sound_when_done")
-LIBRARY_REGIONS = ("score", "chat_button")
+LIBRARY_KEYS = ("library_moves", "library_tier", "library_mode", "library_rotate_every", "library_policy",
+                "library_gold_reserve", "library_max_session_gold", "library_location", "library_return_route",
+                "library_ctrl1_after_leave", "hide_chat_in_minigame", "clover_colors", "clover_tolerances",
+                "sound_when_done")
+# Older (format 1) Library setups: accepted on import and turned into library_moves.
+LEGACY_LIBRARY_KEYS = ("move_names", "train_moves")
+LIBRARY_REGIONS = ("chat_button",)
 
 
 def _write_json(z, data):
@@ -85,9 +87,8 @@ def import_skill_loadout(logic, path):
 
 
 def export_library(logic, path):
-    from logic_library import DIALOG_TEMPLATE_DIR
     st = logic.app.settings.settings
-    data = {"type": "library", "format": FORMAT,
+    data = {"type": "library", "format": 2,
             "settings": {k: copy.deepcopy(st[k]) for k in LIBRARY_KEYS if k in st},
             "regions": {k: v for k, v in (st.get("regions") or {}).items() if k in LIBRARY_REGIONS}}
     route = logic.active_route()
@@ -95,10 +96,6 @@ def export_library(logic, path):
     data["route"] = route if own_route else None
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         _write_json(z, data)
-        if os.path.isdir(DIALOG_TEMPLATE_DIR):
-            for f in sorted(os.listdir(DIALOG_TEMPLATE_DIR)):
-                if f.lower().endswith(".png"):
-                    z.write(os.path.join(DIALOG_TEMPLATE_DIR, f), f"pictures/{f}")
         if own_route:
             d = logic.route_dir(route)
             for f in sorted(os.listdir(d)):
@@ -108,28 +105,34 @@ def export_library(logic, path):
 
 
 def import_library(logic, path):
-    from logic_library import DIALOG_TEMPLATE_DIR
+    from settings import _migrate_2
     z, data = _read(path)
     with z:
         if data.get("type") != "library":
             raise ValueError("That file is a " + str(data.get("type", "?")).replace("_", " ")
                              + " setup, not a Library setup.")
-        st = logic.app.settings.settings
-        for k, v in (data.get("settings") or {}).items():
-            if k not in LIBRARY_KEYS:
-                continue
-            cur = st.get(k)
-            if isinstance(cur, list) and isinstance(v, list):
-                cur[:] = v
-            elif isinstance(cur, dict) and isinstance(v, dict):
-                cur.clear(); cur.update(v)
-            else:
-                st[k] = v
-        regions = st.setdefault("regions", {})
-        for k, v in (data.get("regions") or {}).items():
-            if k in LIBRARY_REGIONS:
-                regions[k] = v
-        _extract_folder(z, "pictures", DIALOG_TEMPLATE_DIR)
+        incoming = data.get("settings") or {}
+        if "library_moves" not in incoming and any(k in incoming for k in LEGACY_LIBRARY_KEYS):
+            old = {k: incoming[k] for k in LEGACY_LIBRARY_KEYS if k in incoming}
+            _migrate_2(old)
+            incoming = dict(incoming, library_moves=old.get("library_moves", []))
+
+        def apply(st):
+            for k, v in incoming.items():
+                if k not in LIBRARY_KEYS:
+                    continue
+                cur = st.get(k)
+                if isinstance(cur, list) and isinstance(v, list):
+                    cur[:] = v
+                elif isinstance(cur, dict) and isinstance(v, dict):
+                    cur.clear(); cur.update(v)
+                else:
+                    st[k] = v
+            regions = st.setdefault("regions", {})
+            for k, v in (data.get("regions") or {}).items():
+                if k in LIBRARY_REGIONS:
+                    regions[k] = v
+        logic.app.settings.mutate(apply)
         route = data.get("route")
         if route:
             clean = logic._clean_name(str(route)) or "Imported route"

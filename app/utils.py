@@ -144,6 +144,7 @@ if IS_WINDOWS:
     MOUSEEVENTF_RIGHTDOWN = 0x0008
     MOUSEEVENTF_RIGHTUP = 0x0010
     MOUSEEVENTF_VIRTUALDESK = 0x4000
+    MOUSEEVENTF_WHEEL = 0x0800
 
 _QWERTY_SC = {c: i for i, c in enumerate("1234567890-=", start=2)}
 _QWERTY_SC.update({c: i for i, c in enumerate("qwertyuiop[]", start=16)})
@@ -478,12 +479,32 @@ class RobloxInputDriver:
                 time.sleep(0.03)
 
     @classmethod
-    def click_at(cls, x, y, duration=0.03, button='left'):
+    def wheel(cls, notches):
+        """Scroll the mouse wheel where the cursor is. notches > 0 = up, < 0 = down."""
+        n = int(notches)
+        if not n:
+            return
+        with cls._lock:
+            if IS_WINDOWS:
+                extra = ctypes.c_ulong(0)
+                ii_ = Input_I()
+                ii_.mi = MouseInput(0, 0, (n * 120) & 0xFFFFFFFF, MOUSEEVENTF_WHEEL, 0, ctypes.pointer(extra))
+                inp = Input(ctypes.c_ulong(INPUT_MOUSE), ii_)
+                ctypes.windll.user32.SendInput(1, ctypes.pointer(inp), ctypes.sizeof(inp))
+            else:
+                cls._mouse.scroll(0, n)
+
+    @classmethod
+    def click_at(cls, x, y, duration=0.03, button='left', guard=False):
+        """guard=True: only click when Roblox is the foreground window and (x, y) is on it.
+        Returns False when the click was skipped."""
         with cls._lock:
             if IS_WINDOWS:
                 cls.move_to(x, y)
                 time.sleep(0.02)
-                
+                if guard and not roblox_point_ok(x, y):
+                    return False
+
                 extra = ctypes.c_ulong(0)
                 if button == 'left':
                     flags_down = MOUSEEVENTF_LEFTDOWN
@@ -505,11 +526,31 @@ class RobloxInputDriver:
                 ctypes.windll.user32.SendInput(1, ctypes.pointer(input_up), ctypes.sizeof(input_up))
             else:
                 cls.move_to(x, y)
-                time.sleep(0.015) 
+                time.sleep(0.015)
                 pynput_button = Button.left if button == 'left' else Button.right
                 cls._mouse.press(pynput_button)
                 time.sleep(duration)
                 cls._mouse.release(pynput_button)
+        return True
+
+
+def roblox_point_ok(x, y):
+    """Fast check (no window enumeration): Roblox is the foreground window and (x, y) is on it."""
+    if not IS_WINDOWS:
+        return True
+    try:
+        u = ctypes.windll.user32
+        fg = u.GetForegroundWindow()
+        if not fg:
+            return False
+        buf = ctypes.create_unicode_buffer(64)
+        u.GetWindowTextW(fg, buf, 64)
+        if not is_roblox_title(buf.value):
+            return False
+        h, _ = _top_window_at(x, y)
+        return int(h or 0) == int(fg)
+    except Exception:
+        return True
 
 OCR_HELP = ("Text reading (OCR) couldn't start. Install the Microsoft Visual C++ Redistributable (x64): "
             "https://aka.ms/vs/17/release/vc_redist.x64.exe  then restart the macro.")
@@ -536,7 +577,9 @@ class _SmallTextReader:
             return self.engine(img, *args, **kwargs)
 
 
-CAPTURE = {"mode": "screen"}
+CAPTURE = {"mode": "screen", "black_streak": 0, "next_probe": 0.0}
+CAPTURE_BLACK_LIMIT = 3
+CAPTURE_PROBE_EVERY = 10.0
 
 
 def _not_blank(img):
@@ -680,22 +723,34 @@ class SpatialUtils:
     def _grab(self, monitor):
         l, t = int(monitor["left"]), int(monitor["top"])
         r, b = l + int(monitor["width"]), t + int(monitor["height"])
+        now = time.time()
         if CAPTURE["mode"] == "window":
-            img = window_region(l, t, r, b)
-            if _not_blank(img):
-                return img
+            if now < CAPTURE["next_probe"]:
+                img = window_region(l, t, r, b)
+                if _not_blank(img):
+                    return img
+            else:
+                CAPTURE["next_probe"] = now + CAPTURE_PROBE_EVERY
         try:
             img, err = np.array(self.sct.grab(monitor)), None
         except Exception as e:
             img, err = None, e
         if _not_blank(img):
+            CAPTURE["black_streak"] = 0
+            if CAPTURE["mode"] == "window":
+                CAPTURE["mode"] = "screen"
+                print("Screenshots: the normal screen copy works again - using it.")
             return img
         alt = window_region(l, t, r, b)
         if _not_blank(alt):
-            if CAPTURE["mode"] != "window":
+            # One black frame (alt-tab, UAC, display change) isn't enough to switch for good.
+            CAPTURE["black_streak"] += 1
+            if CAPTURE["mode"] != "window" and CAPTURE["black_streak"] >= CAPTURE_BLACK_LIMIT:
                 CAPTURE["mode"] = "window"
-                print("Screenshots: the normal screen copy came back black - using the backup "
-                      "(Windows draws the Roblox window) from now on.")
+                CAPTURE["next_probe"] = now + CAPTURE_PROBE_EVERY
+                print("Screenshots: the normal screen copy keeps coming back black - using the backup "
+                      "(Windows draws the Roblox window), retrying the normal one every "
+                      f"{CAPTURE_PROBE_EVERY:g} s.")
             return alt
         if img is None:
             if alt is not None:
@@ -1154,6 +1209,10 @@ def check_capture():
     out["backup_ok"] = _not_blank(window_region(l, t, r, b))
     if not out["screen_ok"] and out["backup_ok"]:
         CAPTURE["mode"] = out["mode"] = "window"
+        CAPTURE["next_probe"] = time.time() + CAPTURE_PROBE_EVERY
+    elif out["screen_ok"] and CAPTURE["mode"] == "window":
+        CAPTURE["mode"] = out["mode"] = "screen"
+        CAPTURE["black_streak"] = 0
     return out
 
 

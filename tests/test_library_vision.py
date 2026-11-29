@@ -1,0 +1,219 @@
+"""Offline checks for the Library macro's screen reading and settings.
+
+Run from the repo root:   python -m pytest tests      (or: python -m unittest discover tests)
+The frame tests use pictures in tests/frames/ (taken from a gameplay recording, 1918x990 client area).
+They're skipped when the pictures aren't there.
+"""
+import os
+import sys
+import threading
+import unittest
+
+import cv2
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "app"))
+
+import geom as G  # noqa: E402
+import library_vision as V  # noqa: E402
+
+FRAMES = os.path.join(HERE, "frames")
+
+# name -> (state, [(x, y) of clovers that must be found], timer range or None)
+EXPECT = {
+    "world_village_0000": (V.WORLD, [], None),
+    "world_castle_0316": (V.WORLD, [], None),
+    "dialogue_root_0020": (V.DIALOGUE, [], None),
+    "dialogue_t2_price_0025": (V.DIALOGUE, [], None),
+    "dialogue_spells_0050": (V.DIALOGUE, [], None),
+    "dialogue_bank_0240": (V.DIALOGUE, [], None),
+    "study_village_0056": (V.STUDY, [(1481, 594)], (0.85, 1.0)),
+    "study_two_clovers_0137": (V.STUDY, [], (0.0, 0.15)),
+    "study_castle_0347": (V.STUDY, [(733, 797)], (0.85, 0.95)),
+    "study_restart_0432": (V.STUDY, [], (0.9, 1.0)),
+    "results_village_0141": (V.RESULTS, [], None),
+    "results_castle_0429": (V.RESULTS, [], None),
+    "results_no_gold_shot": (V.RESULTS, [], None),
+    "loading_0204": (V.LOADING, [], None),
+}
+
+
+def load(name):
+    for ext in (".jpg", ".png"):
+        p = os.path.join(FRAMES, name + ext)
+        if os.path.exists(p):
+            return cv2.imread(p)
+    return None
+
+
+def vp_of(img):
+    h, w = img.shape[:2]
+    return G.Viewport([0, 0, w, h])
+
+
+class FrameTests(unittest.TestCase):
+    def _each(self):
+        found = 0
+        for name, exp in EXPECT.items():
+            img = load(name)
+            if img is None:
+                continue
+            found += 1
+            yield name, img, exp
+        if not found:
+            self.skipTest("no frames in tests/frames")
+
+    def test_classify(self):
+        for name, img, (state, _, _) in self._each():
+            with self.subTest(name=name):
+                self.assertEqual(V.classify(img, vp_of(img)), state)
+
+    def test_classify_other_sizes(self):
+        for name, img, (state, _, _) in self._each():
+            for w in (1280, 2560):
+                h = int(round(img.shape[0] * w / img.shape[1]))
+                small = cv2.resize(img, (w, h), interpolation=cv2.INTER_AREA)
+                with self.subTest(name=name, width=w):
+                    self.assertEqual(V.classify(small, vp_of(small)), state)
+
+    def test_clovers(self):
+        for name, img, (state, must, _) in self._each():
+            if state != V.STUDY:
+                continue
+            got = V.find_clovers(img, vp_of(img))
+            with self.subTest(name=name):
+                self.assertTrue(got, "no clover found")
+                for x, y in must:
+                    self.assertTrue(any(abs(gx - x) < 45 and abs(gy - y) < 45 for gx, gy, _, _ in got),
+                                    f"clover at {(x, y)} not found, got {got}")
+        img = load("study_two_clovers_0137")
+        if img is not None:
+            self.assertGreaterEqual(len(V.find_clovers(img, vp_of(img))), 2)
+
+    def test_timer(self):
+        for name, img, (state, _, timer) in self._each():
+            if timer is None:
+                continue
+            frac = V.timer_fraction(img, vp_of(img))
+            with self.subTest(name=name, frac=frac):
+                self.assertIsNotNone(frac)
+                self.assertGreaterEqual(frac, timer[0])
+                self.assertLessEqual(frac, timer[1])
+
+
+class TextTests(unittest.TestCase):
+    def test_tiers(self):
+        self.assertEqual(V.tier_of("I'd like to research. [Clover Training]"), "t1")
+        self.assertEqual(V.tier_of("I need the harder books. [Clover Training T2]"), "t2")
+        self.assertEqual(V.tier_of("I need more advanced books. [Clover Training T2]"), "t2")
+        self.assertEqual(V.tier_of("I need more advanced books. [Clover Training TZ]"), "t2")
+        self.assertEqual(V.tier_of("I need the harder books. [Clover Training]"), "t2")
+        self.assertIsNone(V.tier_of("New opportunities. [Class Reset]"))
+        self.assertIsNone(V.tier_of("Nevermind."))
+
+    def test_prices(self):
+        self.assertEqual(V.parse_price("[You don't know how, but it somehow told you it'll cost 250 gold] "
+                                       "[The shelves hum with its owner's Spatial mastery: +11% clover XP]"), 250)
+        self.assertEqual(V.parse_price("A thousand Gold gets you a seat and the reading room. "
+                                       "Which spell are you after?"), 1000)
+        self.assertEqual(V.parse_price("Fifteen thousand Gold for the restricted shelves. "
+                                       "Which spell are you after?"), 15000)
+        self.assertEqual(V.parse_price("[It drifts up to the highest shelf and back. Somehow you know it means "
+                                       "15,000 Gold.]"), 15000)
+        self.assertIsNone(V.parse_price("Hey! What'd you need?"))
+
+    def test_spell_rows(self):
+        self.assertEqual(V.parse_spell_row("Spatial Rapture (Lv 8, 74%)"), ("Spatial Rapture", 8, 74))
+        self.assertEqual(V.parse_spell_row("Rift Snatch (Lv 0, 2%)"), ("Rift Snatch", 0, 2))
+        self.assertEqual(V.parse_spell_row("Mana Bullet (Lv O, 2%)"), ("Mana Bullet", 0, 2))
+        self.assertEqual(V.parse_spell_row("Mana Wisp (Lv 0, 0%"), ("Mana Wisp", 0, 0))
+        self.assertIsNone(V.parse_spell_row("Nevermind."))
+        self.assertIsNone(V.parse_spell_row("I'd like to research. [Clover Training]"))
+
+    def test_wrapped_rows(self):
+        lines = [([[0, 0], [100, 0], [100, 16], [0, 16]], "Rift Snatch (Lv 0,", 0.9),
+                 ([[30, 19], [60, 19], [60, 35], [30, 35]], "2%)", 0.9),
+                 ([[0, 75], [120, 75], [120, 91], [0, 91]], "Spatial Rapture (Lv 8,", 0.9),
+                 ([[30, 94], [60, 94], [60, 110], [30, 110]], "74%)", 0.9),
+                 ([[0, 150], [90, 150], [90, 170], [0, 170]], "Nevermind.", 0.9)]
+        rows = V.group_lines(lines)
+        self.assertEqual([r[0] for r in rows], ["Rift Snatch (Lv 0, 2%)", "Spatial Rapture (Lv 8, 74%)", "Nevermind."])
+        self.assertEqual(V.parse_spell_row(rows[1][0]), ("Spatial Rapture", 8, 74))
+
+    def test_results_button(self):
+        self.assertEqual(V.parse_results_button("Study again (250 Gold)"), ("again", 250))
+        self.assertEqual(V.parse_results_button("Study again (1,000 Gold)"), ("again", 1000))
+        self.assertEqual(V.parse_results_button("Study again (25O Gold)"), ("again", 250))
+        self.assertEqual(V.parse_results_button("Last clover level reached"), ("maxed", None))
+        self.assertEqual(V.parse_results_button("Not enough Gold"), ("no_gold", None))
+        self.assertIsNone(V.parse_results_button("Closing in 29s"))
+
+    def test_results_body(self):
+        info = V.parse_results_body("Score 80 / 100 Best streak 29 Taken 53 Missed 5 Clover XP +34 (3.9% of a level) "
+                                    "Spatial Library bonus +11% Lv 8 to Lv 9 691 / 880")
+        self.assertEqual(info["score"], 80)
+        self.assertEqual(info["missed"], 5)
+        self.assertEqual(info["xp"], 34)
+        self.assertEqual(info["level"], 8)
+        self.assertEqual(info["progress"], (691, 880))
+        info = V.parse_results_body("Score 100 / 100 Clover XP +12 Clover level up! Now Lv 9 Clover level Lv 9 (max)")
+        self.assertEqual(info["level_up"], 9)
+        self.assertEqual(info["max_level"], 9)
+
+    def test_same_move(self):
+        self.assertTrue(V.same_move("Rapture", "Spatial Rapture"))
+        self.assertTrue(V.same_move("Spatial Rapture", "Spatial Rapture"))
+        self.assertFalse(V.same_move("Mana Burst", "Mana Bullet"))
+        self.assertFalse(V.same_move("Mana Blast", "Mana Burst"))
+
+
+class SettingsTests(unittest.TestCase):
+    def test_migrate_2(self):
+        from settings import _migrate_2
+        s = {"move_names": ["Rapture", "Snatch", "", "Rapture", "Bullet (Lv 0, 2%)"],
+             "train_moves": [True, False, False, True, True], "move_stats": [500, 0, 0, 0, 250],
+             "train_in_order": True}
+        _migrate_2(s)
+        self.assertEqual([m["name"] for m in s["library_moves"]], ["Rapture", "Snatch", "Bullet"])
+        self.assertEqual([m["enabled"] for m in s["library_moves"]], [True, False, True])
+        self.assertEqual(s["library_stats"]["Rapture"]["gold"], 500)
+        self.assertEqual(s["library_mode"], "rotate")
+        self.assertIn("move_names", s)
+
+    def test_save_while_changing(self):
+        import json
+        import settings as S
+        name = "test_settings_tmp.json"
+        st = S.SpatialSettings(name)
+        try:
+            stop = threading.Event()
+
+            def churn(k):
+                i = 0
+                while not stop.is_set():
+                    st.settings[f"k{k}_{i % 50}"] = i
+                    st.settings.pop(f"k{k}_{(i + 25) % 50}", None)
+                    i += 1
+            threads = [threading.Thread(target=churn, args=(k,), daemon=True) for k in range(4)]
+            for t in threads:
+                t.start()
+            for i in range(30):
+                st.mutate(lambda d, i=i: d.__setitem__("counter", i))
+                st.flush()
+            stop.set()
+            for t in threads:
+                t.join(1)
+            st.flush()
+            with open(st.filename, encoding="utf-8") as f:
+                self.assertEqual(json.load(f)["counter"], 29)
+        finally:
+            for ext in ("", ".bak"):
+                try:
+                    os.remove(st.filename + ext)
+                except OSError:
+                    pass
+            S._SHARED.pop(st.filename, None)
+
+
+if __name__ == "__main__":
+    unittest.main()

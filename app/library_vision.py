@@ -1,0 +1,328 @@
+"""Screen reading for the Library macro: pure functions on a BGR picture of the Roblox client area.
+
+Nothing here clicks, captures or sleeps, so it can be tested on saved screenshots.
+"""
+import difflib
+import re
+
+import cv2
+import numpy as np
+
+import geom as G
+
+LOADING, RESULTS, STUDY, DIALOGUE, WORLD, TRANSITION = "LOADING", "RESULTS", "STUDY", "DIALOGUE", "WORLD", "TRANSITION"
+
+PANEL_BG = (0x2F, 0x2B, 0x29)          # #292B2F in BGR (dialogue box and results modal)
+HOVER_BG = (0x27, 0x3D, 0x20)          # #203D27 in BGR (hovered option button)
+TIMER_FILL = (0x46, 0x77, 0x87)        # #877746 in BGR
+
+
+# --- small pixel helpers ------------------------------------------------------------------------------------
+def _patch(frame, x, y, r):
+    h, w = frame.shape[:2]
+    return frame[max(0, y - r):min(h, y + r + 1), max(0, x - r):min(w, x + r + 1), :3]
+
+
+def _near(px, bgr, tol):
+    return np.all(np.abs(px.astype(np.int16) - np.array(bgr, np.int16)) <= tol, axis=-1)
+
+
+def hp_present(frame, vp):
+    x, y = vp.lpt(*G.HP_PROBE)
+    p = _patch(frame, x, y, max(2, vp.px(3))).astype(np.int16)
+    b, g, r = p[..., 0], p[..., 1], p[..., 2]
+    return bool(((r > 170) & (g < 110) & (b < 130)).mean() > 0.5)
+
+
+def mana_present(frame, vp):
+    x, y = vp.lpt(*G.MANA_PROBE)
+    p = _patch(frame, x, y, max(2, vp.px(3))).astype(np.int16)
+    b, g, r = p[..., 0], p[..., 1], p[..., 2]
+    return bool(((b > 170) & (r < 110)).mean() > 0.5)
+
+
+def is_loading(frame):
+    h, w = frame.shape[:2]
+    step = max(8, min(h, w) // 25)
+    grid = frame[step // 2::step, step // 2::step, :3].astype(np.int32).sum(axis=-1)
+    return bool((grid < 20).mean() > 0.95)
+
+
+def _dark_fraction(frame, vp, r, full=False):
+    x1, y1, x2, y2 = vp.lrect(r, full)
+    band = frame[y1:y2:3, x1:x2:4, :3]
+    if band.size == 0:
+        return 0.0
+    return float((band.max(axis=-1) < 15).mean())
+
+
+def letterbox(frame, vp):
+    """Black bars above and below the picture = the study minigame (or its results)."""
+    if _dark_fraction(frame, vp, G.LETTERBOX_TOP, full=True) < 0.97:
+        return False
+    return all(_dark_fraction(frame, vp, r, full=True) >= 0.95 for r in G.LETTERBOX_BOTTOM)
+
+
+def results_modal(frame, vp):
+    x1, x2 = vp.lx(G.MODAL_BG_X[0]), vp.lx(G.MODAL_BG_X[1])
+    best = 0.0
+    for ny in G.MODAL_BG_ROWS:
+        row = frame[vp.ly(ny), x1:x2:2, :3]
+        if row.size:
+            best = max(best, float(_near(row, PANEL_BG, 14).mean()))
+    if best < 0.6:
+        return False
+    x1, y1, x2, y2 = vp.lrect(G.MODAL_X_ROI)
+    roi = frame[y1:y2, x1:x2, :3]
+    white = (roi.min(axis=-1) > 200).sum() if roi.size else 0
+    return bool(white >= max(12, 0.012 * roi.shape[0] * roi.shape[1]))
+
+
+def dialogue_box(frame, vp):
+    x1, x2 = vp.lx(G.DIALOG_BODY[0] + 0.012), vp.lx(G.DIALOG_BODY[2] - 0.012)
+    best = 0.0
+    for ny in G.DIALOG_ROWS_Y:
+        row = frame[vp.ly(ny), x1:x2:2, :3]
+        if row.size:
+            best = max(best, float(_near(row, PANEL_BG, 14).mean()))
+    return best >= 0.7
+
+
+def classify(frame, vp):
+    if frame is None or not frame.size:
+        return TRANSITION
+    if is_loading(frame):
+        return LOADING
+    if letterbox(frame, vp):
+        return RESULTS if results_modal(frame, vp) else STUDY
+    hp = hp_present(frame, vp)
+    if not hp and dialogue_box(frame, vp):
+        return DIALOGUE
+    if hp or mana_present(frame, vp):
+        return WORLD
+    return TRANSITION
+
+
+def timer_fraction(frame, vp):
+    """How much of the 45 s study timer is left (1.0 = full, 0.0 = empty), None if not readable."""
+    y = vp.ly(G.TIMER_ROW_Y)
+    x1, x2 = vp.lx(G.TIMER_X[0]), vp.lx(G.TIMER_X[1])
+    if x2 <= x1 + 10:
+        return None
+    band = frame[max(0, y - 1):y + 2, x1:x2, :3].astype(np.int16)
+    b, g, r = band[..., 0], band[..., 1], band[..., 2]
+    fill = ((r > 100) & (r < 175) & (g > 85) & (g < 160) & (b > 30) & (b < 110) & (r - b > 25)).any(axis=0)
+    if not fill[:max(3, len(fill) // 100)].any():
+        return 0.0
+    idx = np.where(fill)[0]
+    return float(min(1.0, (idx[-1] + 1) / len(fill)))
+
+
+# --- clovers ------------------------------------------------------------------------------------------------
+def clover_masks(sub, silver=None, silver_tol=5):
+    s = sub.astype(np.int16)
+    b, g, r = s[..., 0], s[..., 1], s[..., 2]
+    red = (b >= 10) & (b <= 80) & (g >= 30) & (g <= 105) & (r >= 155) & (r <= 240) & (r - g > 85)
+    gold = (b <= 110) & (g >= 105) & (g <= 215) & (r >= 190) & (r - b > 125)
+    out = {"red": red, "gold": gold}
+    if silver is not None:
+        rr, gg, bb = (int(v) for v in silver[:3])
+        t = int(silver_tol)
+        out["silver"] = ((np.abs(r - rr) <= t) & (np.abs(g - gg) <= t) & (np.abs(b - bb) <= t))
+    return out
+
+
+def find_clovers(frame, vp, silver=None, silver_tol=5, stride=2):
+    """Clover targets as [(x, y, kind, area)] in client pixels. Ignores the study panel and the black bars."""
+    y1, y2 = vp.ly(G.CLOVER_SEARCH_Y[0]), vp.ly(G.CLOVER_SEARCH_Y[1])
+    sub = np.ascontiguousarray(frame[y1:y2:stride, ::stride, :3])
+    if sub.size == 0:
+        return []
+    px1, py1, px2, py2 = vp.lrect(G.STUDY_PANEL)
+    py1, py2 = max(0, (py1 - y1) // stride), max(0, (py2 - y1) // stride)
+    px1, px2 = px1 // stride, px2 // stride
+    scale2 = vp.s ** 2
+    lo, hi = 60 * scale2, 1200 * scale2
+    kernel = np.ones((3, 3), np.uint8)
+    out = []
+    for kind, mask in clover_masks(sub, silver, silver_tol).items():
+        m = mask.astype(np.uint8) * 255
+        m[py1:py2, px1:px2] = 0
+        m = cv2.morphologyEx(m, cv2.MORPH_OPEN, kernel)
+        n, _, stats, cents = cv2.connectedComponentsWithStats(m, connectivity=8)
+        for i in range(1, n):
+            x, y, w, h, area = stats[i]
+            if not (lo <= area <= hi) or not (0.5 <= w / max(1, h) <= 2.0):
+                continue
+            cx, cy = cents[i]
+            out.append((int(cx * stride), int(cy * stride + y1), kind, int(area)))
+    return out
+
+
+# --- anchors learned from the player's own screen -------------------------------------------------------------
+def match_anchor(frame_crop, template, height_ratio=1.0):
+    """Best normalised correlation of a saved anchor picture inside a crop (grey). 0.0 when it can't fit."""
+    if frame_crop is None or template is None or not frame_crop.size or not template.size:
+        return 0.0, (0, 0)
+    tpl = template
+    if abs(height_ratio - 1.0) > 0.02:
+        tpl = cv2.resize(template, None, fx=height_ratio, fy=height_ratio, interpolation=cv2.INTER_AREA)
+    g = cv2.cvtColor(frame_crop, cv2.COLOR_BGR2GRAY) if frame_crop.ndim == 3 else frame_crop
+    t = cv2.cvtColor(tpl, cv2.COLOR_BGR2GRAY) if tpl.ndim == 3 else tpl
+    if t.shape[0] > g.shape[0] or t.shape[1] > g.shape[1] or min(t.shape[:2]) < 4:
+        return 0.0, (0, 0)
+    res = cv2.matchTemplate(g, t, cv2.TM_CCOEFF_NORMED)
+    _, val, _, loc = cv2.minMaxLoc(res)
+    return float(val), loc
+
+
+def column_changed(before, after, hover_masked=True):
+    """Whether the option list moved between two crops of the options column (hover colour ignored)."""
+    if before is None or after is None or before.shape != after.shape:
+        return True
+    a, b = before.astype(np.int16), after.astype(np.int16)
+    diff = np.abs(a - b).max(axis=-1)
+    if hover_masked:
+        green = lambda im: (im[..., 1] > im[..., 2] + 12) & (im[..., 1] > im[..., 0] + 12)
+        diff[green(a) | green(b)] = 0
+    return float(diff.mean()) >= 1.5
+
+
+# --- text ---------------------------------------------------------------------------------------------------
+def norm(text):
+    return re.sub(r"[^a-z0-9]", "", (text or "").lower().replace("|", "l"))
+
+
+def is_nevermind(text):
+    return "nevermind" in norm(text) or "nevermlnd" in norm(text)
+
+
+def is_skip(text):
+    return norm(text) in ("skip", "skip>", "skipp")
+
+
+def tier_of(text):
+    """'t1' for '[Clover Training]', 't2' for '[Clover Training T2]', None otherwise."""
+    n = norm(text)
+    i = n.find("clovertraining")
+    if i < 0:
+        i = n.find("clovertrainlng")
+    if i < 0:
+        return None
+    rest = n[i + len("clovertraining"):]
+    if rest.startswith(("t2", "tz", "12", "t")) or any(w in n for w in ("harder", "advanced", "restricted")):
+        return "t2"
+    return "t1"
+
+
+def is_personal_bank(text):
+    return "personalbank" in norm(text)
+
+
+_WORD_PRICES = (("fifteenthousand", 15000), ("tenthousand", 10000), ("fivethousand", 5000),
+                ("athousand", 1000), ("onethousand", 1000))
+
+
+def parse_price(text):
+    """Gold price in an NPC reply: '...cost 250 gold...', 'A thousand Gold...', '15,000 Gold'."""
+    low = (text or "").lower()
+    m = re.search(r"(\d[\d,\.]*)\s*(?:g\s*o\s*l\s*d|gold)", low)
+    if m:
+        digits = re.sub(r"[^\d]", "", m.group(1))
+        if digits:
+            return int(digits)
+    n = norm(text)
+    for word, value in _WORD_PRICES:
+        if word in n and "gold" in n:
+            return value
+    return None
+
+
+_SPELL_TAIL = re.compile(r"^\s*l[vu]\s*([0-9oOlI|]{1,3})\s*[,.]\s*([0-9oOlI|]{1,3})\s*%?\s*\)?\s*$", re.IGNORECASE)
+_DIGITS = str.maketrans("oOlI|", "00111")
+
+
+def parse_spell_row(text):
+    """'Spatial Rapture (Lv 8, 74%)' -> ('Spatial Rapture', 8, 74). None for any other row."""
+    t = re.sub(r"\s+", " ", text or "").strip()
+    i = t.rfind("(")
+    if i < 0:
+        return None
+    m = _SPELL_TAIL.match(t[i + 1:])
+    if not m:
+        return None
+    name = t[:i].strip(" .,")
+    if len(norm(name)) < 3:
+        return None
+    return name, int(m.group(1).translate(_DIGITS)), int(m.group(2).translate(_DIGITS))
+
+
+def same_move(a, b):
+    """Whether a saved move name and a name read from the NPC are the same move."""
+    na, nb = norm(a), norm(b)
+    if not na or not nb:
+        return False
+    if na == nb:
+        return True
+    if min(len(na), len(nb)) >= 4 and (na in nb or nb in na):
+        return True
+    return difflib.SequenceMatcher(None, na, nb).ratio() >= 0.85
+
+
+def parse_results_button(text):
+    """Left button of the results modal: ('again', price) | ('maxed', None) | ('no_gold', None) | None."""
+    n = norm(text)
+    if "lastclover" in n or "levelreached" in n:
+        return "maxed", None
+    if "notenough" in n:
+        return "no_gold", None
+    if "studyagain" in n or "study" in n and "again" in n:
+        inside = re.search(r"\(([^)]*)", text or "")
+        digits = ""
+        if inside:
+            amount = re.sub(r"g\s*[o0]\s*[l1i|]\s*d.*$", "", inside.group(1), flags=re.IGNORECASE)
+            digits = re.sub(r"[^\d]", "", re.sub(r"[oO]", "0", amount))
+        return "again", (int(digits) if digits else None)
+    return None
+
+
+def parse_results_body(text):
+    t = re.sub(r"\s+", " ", text or "")
+    out = {}
+    for key, pat in (("score", r"score\s*(\d+)\s*/\s*100"), ("streak", r"best\s*streak\s*(\d+)"),
+                     ("taken", r"taken\s*(\d+)"), ("missed", r"missed\s*(\d+)"),
+                     ("xp", r"clover\s*xp\s*\+\s*(\d+)"), ("level_up", r"now\s*lv\s*(\d+)"),
+                     ("max_level", r"lv\s*(\d+)\s*\(\s*max")):
+        m = re.search(pat, t, re.IGNORECASE)
+        if m:
+            out[key] = int(m.group(1))
+    m = re.search(r"lv\s*(\d+)\s*to\s*lv\s*(\d+)", t, re.IGNORECASE)
+    if m:
+        out["level"] = int(m.group(1))
+    # The level bar's "have / need" (e.g. 691 / 880) - not the score's "80 / 100".
+    for m in re.finditer(r"(score\s*)?(\d+)\s*/\s*(\d+)", t, re.IGNORECASE):
+        if m.group(1) is None and int(m.group(3)) > 0:
+            out["progress"] = (int(m.group(2)), int(m.group(3)))
+    return out
+
+
+def group_lines(lines, gap_factor=0.6):
+    """OCR lines [(bbox, text, conf)] -> rows [(text, x1, y1, x2, y2)]: wrapped lines of one button join."""
+    items = []
+    for box, text, conf in lines or []:
+        if not text or float(conf) < 0.3:
+            continue
+        xs, ys = [p[0] for p in box], [p[1] for p in box]
+        items.append([min(ys), max(ys), min(xs), max(xs), text.strip()])
+    items.sort(key=lambda it: (it[0], it[2]))
+    rows = []
+    for y1, y2, x1, x2, text in items:
+        h = max(1.0, y2 - y1)
+        if rows and (y1 - rows[-1][4]) < gap_factor * h:
+            r = rows[-1]
+            same_line = abs(y1 - r[2]) < 0.5 * h
+            r[0] = (r[0] + " " + text) if not same_line or x1 >= r[3] else (text + " " + r[0])
+            r[1], r[2], r[3], r[4] = min(r[1], x1), min(r[2], y1), max(r[3], x2), max(r[4], y2)
+        else:
+            rows.append([text, x1, y1, x2, y2])
+    return [(r[0], r[1], r[2], r[3], r[4]) for r in rows]
