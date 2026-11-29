@@ -17,55 +17,77 @@ def _key_of(labels, text):
 
 class LibraryPages:
     # ------------------------------------------------------------------------------------------------------
-    # Setup page: 1 Route, 2 Moves & training
+    # Setup page (V7): How to use, Route & Library, Training, Moves, Advanced (collapsed)
     # ------------------------------------------------------------------------------------------------------
     def setup_library_checklist(self):
         self._lib_holder = fast_scroll_frame(self.tabview.tab("Setup"))
-        self._build_lib_checklist()
-        self.tabview.on_show("Setup", lambda: self._checklist.refresh())
+        self._build_library_page()
+        self.tabview.on_show("Setup", self._refresh_checklist)
 
-    def _build_lib_checklist(self):
-        steps = ((1, "Route to the wisp", ("lib_route", "lib_ocr"), self._step_route,
-                  lambda state: self._lib_step_text(1), None),
-                 (2, "Moves and training", ("lib_moves",), self._step_moves,
-                  lambda state: self._lib_step_text(2), None))
-        self._checklist = Checklist(self._lib_holder, self.root, self.logic.setup_problems,
-                                    lambda: self.tabview.get() == "Setup", steps, video="video_library",
-                                    before_steps=self._how_to_use)
-        self._lib_steps, self._lib_progress = self._checklist.steps, self._checklist.progress
+    def _build_library_page(self):
+        h = self._lib_holder
+        self._problems_lbl = ctk.CTkLabel(h, text="", font=(FONT, 12, "bold"), text_color="#f08a7e", anchor="w",
+                                          justify="left", wraplength=440)
+        self._howto_card = self._how_to_use(h)
+        self._route_section(h)
+        self._training_card(h)
+        self._moves_card(h)
+        self._advanced_card(h)
         self.refresh_routes()
-        self._checklist.refresh(open_first=True)
+        self._refresh_checklist()
+
+    def _card(self, holder, title):
+        card = ctk.CTkFrame(holder, **CARD)
+        card.pack(fill="x", padx=8, pady=5)
+        head = ctk.CTkFrame(card, fg_color="transparent"); head.pack(fill="x", padx=10, pady=(8, 4))
+        t = ctk.CTkLabel(head, text=title, font=(FONT, 14, "bold"))
+        t.pack(side="left")
+        return card, head, t
+
+    def _picture(self, parent, path, width=420):
+        from PIL import Image
+        try:
+            im = Image.open(path).convert("RGB")
+            pic = ctk.CTkImage(light_image=im, dark_image=im, size=(width, width * im.height // im.width))
+            ctk.CTkLabel(parent, text="", image=pic).pack(anchor="w", padx=10, pady=(0, 6))
+        except Exception as e:
+            print(f"Picture {os.path.basename(path)}: {e}")
 
     HOW_TO = (
-        ("1", "Stand next to the chair", "The yellow circle: the same spot 'Leave' puts you after a study."),
         ("2", "Snap workspace", "Roblox goes left, this window right - nothing covers the game."),
         ("3", "Sync from wisp (F4)", "Reads your moves. Untick the ones you don't want."),
         ("4", "Start (F6)", "It walks to the wisp, studies and repeats. F6 again stops it."),
     )
 
     def _how_to_use(self, holder):
-        from PIL import Image
         from ui_style import make_collapsible
         card = ctk.CTkFrame(holder, **CARD)
-        card.pack(fill="x", padx=8, pady=(4, 6))
+        card.pack(fill="x", padx=8, pady=(4, 5))
         head = ctk.CTkFrame(card, fg_color="transparent"); head.pack(fill="x", padx=10, pady=(8, 2))
         ctk.CTkLabel(head, text="How to use", font=(FONT, 15, "bold"), text_color="#1c8f52").pack(side="left")
         body = ctk.CTkFrame(card, fg_color="transparent"); body.pack(fill="x")
-        try:
-            im = Image.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "tutorial",
-                                         "library_start_spot.jpg")).convert("RGB")
-            pic = ctk.CTkImage(light_image=im, dark_image=im, size=(420, 420 * im.height // im.width))
-            ctk.CTkLabel(body, text="", image=pic).pack(anchor="w", padx=10, pady=(2, 6))
-        except Exception as e:
-            print(f"How to use picture: {e}")
-        for n, title, text in self.HOW_TO:
-            row = ctk.CTkFrame(body, fg_color="transparent"); row.pack(fill="x", padx=10, pady=2)
+
+        def step(parent, n, title, text=""):
+            row = ctk.CTkFrame(parent, fg_color="transparent"); row.pack(fill="x", padx=10, pady=(4, 2))
             ctk.CTkLabel(row, text=n, width=24, height=24, corner_radius=12, fg_color="#1c8f52",
                          font=(FONT, 12, "bold"), text_color="#ffffff").pack(side="left", anchor="n", padx=(0, 8))
             box = ctk.CTkFrame(row, fg_color="transparent"); box.pack(side="left", fill="x", expand=True)
             ctk.CTkLabel(box, text=title, font=(FONT, 13, "bold"), anchor="w").pack(fill="x")
-            ctk.CTkLabel(box, text=text, font=(FONT, 12), text_color="#cfc6ab", anchor="w", justify="left",
-                         wraplength=360).pack(fill="x")
+            if text:
+                ctk.CTkLabel(box, text=text, font=(FONT, 12), text_color="#cfc6ab", anchor="w", justify="left",
+                             wraplength=360).pack(fill="x")
+
+        step(body, "1", "Where to stand", "The built-in route needs this exact spot and direction "
+                                          "(your own route: where you started recording).")
+        here = os.path.dirname(os.path.abspath(__file__))
+        ctk.CTkLabel(body, text="Go here (the red circle)", font=(FONT, 12, "bold"), anchor="w").pack(
+            fill="x", padx=42, pady=(2, 2))
+        self._picture(body, os.path.join(self.logic._builtin_dir() or "", "stand_1.png"))
+        ctk.CTkLabel(body, text="Face this way", font=(FONT, 12, "bold"), anchor="w").pack(
+            fill="x", padx=42, pady=(2, 2))
+        self._picture(body, os.path.join(here, "tutorial", "library_start_spot.jpg"))
+        for n, title, text in self.HOW_TO:
+            step(body, n, title, text)
         btns = ctk.CTkFrame(body, fg_color="transparent"); btns.pack(fill="x", padx=10, pady=(6, 8))
         ctk.CTkButton(btns, text="⇆ Snap workspace", width=150, height=28, font=(FONT, 12, "bold"),
                       fg_color="#34463d", hover_color="#2a3a33", command=self.snap_workspace).pack(side="left")
@@ -74,6 +96,7 @@ class LibraryPages:
                       command=self.test_find_moves).pack(side="left", padx=6)
         make_collapsible(card, self.settings.get("library_howto_open", True),
                          lambda is_open: self.settings.set("library_howto_open", bool(is_open)))
+        return card
 
     def _lib_step_text(self, n):
         if n == 1:
@@ -81,7 +104,7 @@ class LibraryPages:
             return f"Route: {menu.get()}" if menu is not None and menu.winfo_exists() else ""
         moves = self.logic.moves()
         if not moves:
-            return "No moves yet - they're read from the wisp when you start (or press Sync)."
+            return "No moves yet - press Sync (F4) at the wisp."
         on = sum(1 for m in moves if m.get("enabled") and not m.get("maxed"))
         return f"{on} move{'s' if on != 1 else ''} to train, {TIER_LABELS[self._tier()]}, " \
                f"{MODE_LABELS[self._mode()].lower()}."
@@ -92,24 +115,22 @@ class LibraryPages:
     def _mode(self):
         return "rotate" if self.settings.get("library_mode") == "rotate" else "focus"
 
-    def _step_route(self, body):
-        self._route_card(body, "Test screen (F1)", self.logic.test_detection,
-                         "Test Path (F3)", self.logic.test_path,
-                         f"Own route: stand by the chair, press {self.logic.rec_key()}, walk to the wisp, tap E, "
-                         f"press {self.logic.rec_key()}. The walk stops when the dialogue opens.")
-        row = ctk.CTkFrame(body, fg_color="transparent"); row.pack(fill="x", padx=15, pady=(6, 2))
+    def _route_section(self, holder):
+        rc = self._route_card(holder, "Test screen (F1)", self.logic.test_detection,
+                              "Test Path (F3)", self.logic.test_path,
+                              f"Own route: stand by the chair, press {self.logic.rec_key()}, walk to the wisp, "
+                              f"tap E, press {self.logic.rec_key()}. The walk stops when the dialogue opens.")
+        rc.pack_configure(padx=8, pady=5)
+        row = ctk.CTkFrame(rc, fg_color="transparent"); row.pack(fill="x", padx=6, pady=(2, 2))
         ctk.CTkLabel(row, text="Library", font=(FONT, 13, "bold")).pack(side="left", padx=(0, 8))
         loc = ctk.CTkSegmentedButton(row, values=list(LOCATION_LABELS.values()), font=(FONT, 12, "bold"),
                                      command=self._set_location)
         loc.set(LOCATION_LABELS.get(self.settings.get("library_location"), LOCATION_LABELS["spatial_library"]))
         loc.pack(side="left", fill="x", expand=True)
-        self._loc_note = ctk.CTkLabel(body, text="", font=(FONT, 12), text_color="#cfc6ab", anchor="w",
+        self._loc_note = ctk.CTkLabel(rc, text="", font=(FONT, 12), text_color="#cfc6ab", anchor="w",
                                       justify="left", wraplength=420)
-        self._loc_note.pack(fill="x", padx=15, pady=(2, 4))
+        self._loc_note.pack(fill="x", padx=8, pady=(2, 8))
         self._show_location_note()
-        self._stand_box = ctk.CTkFrame(body, fg_color="transparent")
-        self._stand_guide(self._stand_box)
-        self.refresh_routes()
 
     def _set_location(self, text):
         self.settings.set("library_location", _key_of(LOCATION_LABELS, text) or "spatial_library")
@@ -123,29 +144,9 @@ class LibraryPages:
         lbl.configure(text="Castle: studies one move until it's maxed, then stops." if castle else
                       "Spatial Library: after each move it walks back to the wisp by itself.")
 
-    def _stand_guide(self, parent):
-        from PIL import Image
-        from ui_style import make_collapsible
-        head = ctk.CTkFrame(parent, fg_color="transparent")
-        head.pack(fill="x", padx=10, pady=(6, 2))
-        ctk.CTkLabel(head, text="Where to stand", font=(FONT, 13, "bold"), anchor="w").pack(side="left")
-        ctk.CTkLabel(parent, text="The built-in route needs this exact spot and direction.", font=(FONT, 12),
-                     text_color="#cfc6ab",
-                     wraplength=420, justify="left", anchor="w").pack(fill="x", padx=10, pady=(4, 2))
-        for file, text in (("stand_1.png", "1. Go here (the red circle)"), ("stand_2.png", "2. Face this way")):
-            ctk.CTkLabel(parent, text=text, font=(FONT, 13, "bold"), anchor="w").pack(fill="x", padx=10, pady=(4, 2))
-            try:
-                im = Image.open(os.path.join(self.logic._builtin_dir(), file)).convert("RGB")
-                pic = ctk.CTkImage(light_image=im, dark_image=im, size=(420, 420 * im.height // im.width))
-                ctk.CTkLabel(parent, text="", image=pic).pack(anchor="w", padx=10, pady=(0, 4))
-            except Exception as e:
-                print(f"Where to stand: {e}")
-        make_collapsible(parent, self.settings.get("stand_guide_open", True),
-                         lambda is_open: self.settings.set("stand_guide_open", bool(is_open)))
-
-    def _step_moves(self, body):
-        card = ctk.CTkFrame(body, **CARD); card.pack(fill="x", padx=15, pady=4)
-        grid = ctk.CTkFrame(card, fg_color="transparent"); grid.pack(fill="x", padx=8, pady=(8, 4))
+    def _training_card(self, holder):
+        card, _, _ = self._card(holder, "Training")
+        grid = ctk.CTkFrame(card, fg_color="transparent"); grid.pack(fill="x", padx=10, pady=(0, 8))
         grid.grid_columnconfigure(1, weight=1)
 
         ctk.CTkLabel(grid, text="Tier", font=(FONT, 12, "bold"), anchor="w").grid(row=0, column=0, sticky="w", pady=3)
@@ -189,10 +190,9 @@ class LibraryPages:
         ctk.CTkLabel(gold_row, text="stop before going below this", font=(FONT, 11),
                      text_color="#a39d86").pack(side="left", padx=6)
 
-        moves = ctk.CTkFrame(body, **CARD); moves.pack(fill="x", padx=15, pady=4)
-        head = ctk.CTkFrame(moves, fg_color="transparent"); head.pack(fill="x", padx=8, pady=(8, 2))
-        self._moves_title = ctk.CTkLabel(head, text="Moves", font=(FONT, 13, "bold"))
-        self._moves_title.pack(side="left")
+    def _moves_card(self, holder):
+        moves, head, _ = self._card(holder, "Moves")
+        self._moves_title = head.winfo_children()[0]
         hk = self.settings.get("hotkeys", {})
         ctk.CTkButton(head, text=f"Sync from wisp ({(hk.get('test_find') or 'f4').upper()})", width=150, height=26,
                       font=(FONT, 12, "bold"), fg_color="#1c8f52", hover_color="#16743f",
@@ -203,6 +203,34 @@ class LibraryPages:
         self._moves_box = ctk.CTkFrame(moves, fg_color="transparent")
         self._moves_box.pack(fill="x", padx=8, pady=(2, 8))
         self.refresh_library_moves()
+
+    def _advanced_card(self, holder):
+        from ui_style import make_collapsible
+        card = ctk.CTkFrame(holder, **CARD)
+        card.pack(fill="x", padx=8, pady=(5, 8))
+        head = ctk.CTkFrame(card, fg_color="transparent"); head.pack(fill="x", padx=10, pady=(8, 4))
+        ctk.CTkLabel(head, text="Advanced", font=(FONT, 14, "bold")).pack(side="left")
+        body = ctk.CTkFrame(card, fg_color="transparent"); body.pack(fill="x", padx=6, pady=(0, 8))
+        row = ctk.CTkFrame(body, fg_color="transparent"); row.pack(fill="x", padx=4, pady=(2, 2))
+        ctk.CTkLabel(row, text="Route back to the wisp", font=(FONT, 12)).pack(side="left")
+        names = ["(same as the main route)"] + self.logic.list_routes()
+        back = ctk.CTkOptionMenu(row, values=names, width=190, height=26,
+                                 command=lambda v: self.settings.set("library_return_route",
+                                                                     "" if v == names[0] else v))
+        cur = self.settings.get("library_return_route") or ""
+        back.set(cur if cur in names else names[0])
+        back.pack(side="left", padx=6)
+        sw = ctk.CTkSwitch(body, text="Press Ctrl+1 after Leave", font=(FONT, 12),
+                           command=lambda: self.settings.set("library_ctrl1_after_leave", bool(sw.get())))
+        if self.settings.get("library_ctrl1_after_leave", True):
+            sw.select()
+        sw.pack(anchor="w", padx=4, pady=4)
+        self._num_row(body, "Most gold one study may cost", "library_max_session_gold",
+                      ["250", "1000", "15000"], float(self.settings.get("library_max_session_gold", 1000) or 1000),
+                      1000.0, minimum=0.0)
+        self._sound_option(body)
+        make_collapsible(card, self.settings.get("library_advanced_open", False),
+                         lambda is_open: self.settings.set("library_advanced_open", bool(is_open)))
 
     def _set_tier(self, text):
         from tkinter import messagebox
@@ -234,9 +262,21 @@ class LibraryPages:
             box.pack_forget()
 
     def _refresh_checklist(self):
-        cl = getattr(self, "_checklist", None)
-        if cl is not None:
-            cl.refresh()
+        """One warning line at the top of the Setup page with whatever still needs doing (none = hidden)."""
+        lbl = getattr(self, "_problems_lbl", None)
+        try:
+            if lbl is None or not lbl.winfo_exists():
+                return
+            probs = self.logic.setup_problems()
+        except Exception as e:
+            print(f"Setup check failed: {e}")
+            return
+        if probs:
+            lbl.configure(text="\n".join(("⛔ " if p.get("block") else "⚠ ") + p["text"] for p in probs))
+            first = getattr(self, "_howto_card", None)
+            lbl.pack(fill="x", padx=12, pady=(6, 2), **({"before": first} if first is not None else {}))
+        else:
+            lbl.pack_forget()
 
     def refresh_library_moves(self):
         box = getattr(self, "_moves_box", None)
@@ -373,30 +413,9 @@ class LibraryPages:
         return box
 
     def setup_library_options(self):
+        # Route back, Ctrl+1, gold limit and the sound live in Setup -> Advanced now.
         group = self._options_page()
-        self._sound_option(group("When finished"))
         self._minigame_extras(group("Minigame: chat"))
-
-        b = group("After Leave", advanced=True)
-        sw = ctk.CTkSwitch(b, text="Press Ctrl+1 after Leave", font=(FONT, 12),
-                           command=lambda: self.settings.set("library_ctrl1_after_leave", bool(sw.get())))
-        if self.settings.get("library_ctrl1_after_leave", True):
-            sw.select()
-        sw.pack(anchor="w", padx=4, pady=2)
-        row = ctk.CTkFrame(b, fg_color="transparent"); row.pack(fill="x", padx=4, pady=(4, 2))
-        ctk.CTkLabel(row, text="Route back to the wisp", font=(FONT, 12)).pack(side="left")
-        names = ["(same as the main route)"] + self.logic.list_routes()
-        back = ctk.CTkOptionMenu(row, values=names, width=190, height=26,
-                                 command=lambda v: self.settings.set("library_return_route",
-                                                                     "" if v == names[0] else v))
-        cur = self.settings.get("library_return_route") or ""
-        back.set(cur if cur in names else names[0])
-        back.pack(side="left", padx=6)
-
-        b = group("Gold limit per study", advanced=True)
-        self._num_row(b, "Most gold one study may cost", "library_max_session_gold",
-                      ["250", "1000", "15000"], float(self.settings.get("library_max_session_gold", 1000) or 1000),
-                      1000.0, minimum=0.0)
 
         b = group("Share setup")
         share = ctk.CTkFrame(b, fg_color="transparent"); share.pack(fill="x")
@@ -520,7 +539,7 @@ class LibraryPages:
             return
         for w in holder.winfo_children():
             w.destroy()
-        self._build_lib_checklist()
+        self._build_library_page()
 
     def test_find_moves(self, walk=False):
         hk = self.settings.get("hotkeys", {})

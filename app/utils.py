@@ -849,13 +849,15 @@ def window_region(l, t, r, b):
     return out
 
 
-def backup_screen_image(size):
+def backup_screen_image(size, origin=(0, 0)):
+    """A picture of the desktop (size) whose top-left is the screen point `origin`, made from the Roblox
+    windows themselves (when normal screenshots come back black)."""
     from PIL import Image
     canvas, any_ = Image.new("RGB", size, (0, 0, 0)), False
     for h, _ in _roblox_rects():
         img, at = window_shot(h)
         if img is not None:
-            canvas.paste(Image.fromarray(img[:, :, 2::-1].copy()), at)
+            canvas.paste(Image.fromarray(img[:, :, 2::-1].copy()), (at[0] - origin[0], at[1] - origin[1]))
             any_ = True
     return canvas if any_ else None
 

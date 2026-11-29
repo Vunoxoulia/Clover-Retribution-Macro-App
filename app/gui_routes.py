@@ -55,13 +55,10 @@ class RoutePages:
         mc = group("Laps")
         btn = dict(height=28, font=(FONT, 12), fg_color="#34463d", hover_color="#2a3a33")
         t = mc.master.head
-        help_box(mc.master, "Wait before each lap: a pause at the start spot before walking again.\n"
-                     "Pop up wait: how long an ore with 'wait for a pop up' (Setup -> Ore times) waits at most.\n"
-                     "Wait for Interact: at the start spot, wait until the 'E Interact' prompt shows (the ore is "
-                     "back), then walk. Set area = a small box round the prompt (lighter on the PC); no box = the "
-                     "lower middle of the Roblox window.\n"
-                     "Press ',': presses ',' twice at the start to lock the camera top-down, facing the way the "
-                     "route was recorded. Turn off if your camera is already set.", t)
+        help_box(mc.master, "Wait before each lap: pause at the start spot.\n"
+                     "Pop up wait: longest wait at an ore marked 'wait for a pop up'.\n"
+                     "Wait for Interact: start the lap once 'E Interact' shows (Set area = box round it).\n"
+                     "Press ',': locks the camera top-down at the start.", t)
         self._num_row(mc, "Wait before each lap", "mining_lap_delay", ["0", "1", "2", "3", "5", "10", "30"],
                       float(self.settings.get("mining_lap_delay", 0)), 0.0, label_width=150, unit="s")
         self._num_row(mc, "Pop up wait (at most)", "mining_popup_wait", ["5", "10", "15", "30", "60"],

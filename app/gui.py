@@ -152,6 +152,9 @@ class MacroSelector:
         head = ctk.CTkFrame(self.frame, fg_color="transparent")
         head.pack(fill="x", padx=32, pady=(26, 4))
         ctk.CTkLabel(head, text="Select a macro", font=(FONT, 26, "bold"), text_color="#e6b84f").pack(side="left")
+        from version import BADGE
+        ctk.CTkLabel(head, text=BADGE, font=(FONT, 12, "bold"), text_color="#ffffff", fg_color="#1c8f52",
+                     corner_radius=10, width=38, height=22).pack(side="left", padx=(10, 0), pady=(8, 0))
         ver = ctk.CTkLabel(head, text=f"v{self.current_version}", font=(FONT, 12), text_color="#a39d86")
         ver.pack(side="left", padx=10, pady=(8, 0))
         clicks = []
@@ -691,8 +694,41 @@ class SidebarNav:
         self.nav_frame.pack(fill="x", padx=8)
         self.footer = ctk.CTkFrame(self.sidebar, fg_color="transparent")
         self.footer.pack(side="bottom", fill="x", padx=8, pady=10)
-        self.content = ctk.CTkFrame(root, fg_color="transparent")
-        self.content.pack(side="left", fill="both", expand=True, padx=12, pady=12)
+        # V7: the page area gets a slim header (title, version badge, live status) and a bottom bar that stays
+        # visible on every page (Start / Stop and live numbers). Both are filled by the macro window.
+        self.main = ctk.CTkFrame(root, fg_color="transparent", corner_radius=0)
+        self.main.pack(side="left", fill="both", expand=True)
+        self.header = ctk.CTkFrame(self.main, height=44, fg_color="#0c1310", corner_radius=0)
+        self.header.pack(fill="x")
+        self.header.pack_propagate(False)
+        self.bottom = ctk.CTkFrame(self.main, fg_color="#0c1310", corner_radius=0)
+        self.bottom.pack(side="bottom", fill="x")
+        self.content = ctk.CTkFrame(self.main, fg_color="transparent")
+        self.content.pack(side="left", fill="both", expand=True, padx=12, pady=10)
+        self.status_pill = None
+
+    def build_header(self, title, badge):
+        h = self.header
+        ctk.CTkLabel(h, text=title, font=(FONT, 15, "bold"), text_color="#f3ecd8").pack(side="left", padx=(14, 6))
+        ctk.CTkLabel(h, text=badge, font=(FONT, 11, "bold"), text_color="#ffffff", fg_color="#1c8f52",
+                     corner_radius=9, width=34, height=20).pack(side="left")
+        self.status_pill = ctk.CTkLabel(h, text="●  Ready", font=(FONT, 12, "bold"), text_color="#cfc6ab",
+                                        fg_color="#1a2620", corner_radius=10, height=24, anchor="w")
+        self.status_pill.pack(side="right", padx=12)
+
+    def set_status(self, text, running):
+        pill = self.status_pill
+        if pill is None:
+            return
+        try:
+            if not pill.winfo_exists():
+                return
+            text = " ".join(str(text).split())
+            if len(text) > 48:
+                text = text[:45] + "..."
+            pill.configure(text=f"●  {text}", text_color="#7ee0a6" if running else "#cfc6ab")
+        except Exception:
+            pass
         self.pages, self.buttons, self.current = {}, {}, None
         self._headings = []
         self._on_show = {}
@@ -1092,6 +1128,9 @@ class SpatialGUI(StartCheck, LibraryPages, RoutePages, PopupPages):
     def setup_ui(self):
         ctk.set_appearance_mode("dark")
         self.tabview = SidebarNav(self.root, self.root.title())
+        from version import BADGE
+        self.tabview.build_header(self.root.title(), BADGE)
+        self._build_bottom_bar()
         if self._fitted_width < self._wanted_width:
             self.root.after_idle(lambda: self.tabview.set_collapsed(True))
         self.tabview.add_grouped(self.tabs_to_show, NAV_GROUPS)
@@ -1378,24 +1417,84 @@ class SpatialGUI(StartCheck, LibraryPages, RoutePages, PopupPages):
             return
         self.root.after(0, self._sync_start_btn)
 
+    def _start_buttons(self):
+        out = []
+        for name in ("start_btn", "bar_start_btn"):
+            b = getattr(self, name, None)
+            try:
+                if b is not None and b.winfo_exists():
+                    out.append(b)
+            except Exception:
+                pass
+        return out
+
     def _sync_start_btn(self):
-        try:
-            if not self.start_btn.winfo_exists():
-                return
-        except Exception:
+        """Refresh the Start / Stop buttons now, and keep ONE 400 ms refresh loop running."""
+        self._sync_once()
+        if not getattr(self, "_sync_loop_on", False):
+            self._sync_loop_on = True
+            self.root.after(400, self._sync_loop)
+
+    def _sync_loop(self):
+        if not self._start_buttons():
+            self._sync_loop_on = False
+            return
+        self._sync_once()
+        self.root.after(400, self._sync_loop)
+
+    def _sync_once(self):
+        buttons = self._start_buttons()
+        if not buttons:
             return
         running = bool(self.logic.running)
         if not running and getattr(self, "_action_badge", None) is not None:
             from overlay import show_action
             show_action(self, "", False)
-        if running != self._shown_running:
+        if running != getattr(self, "_shown_running", None) or len(buttons) != getattr(self, "_shown_buttons", 0):
             key = self.settings.get("hotkeys", {}).get("start", "f6").upper()
-            if running:
-                self.start_btn.configure(text=f"■  Stop Macro ({key})", fg_color="#d9483b", hover_color="#b83a2f")
-            else:
-                self.start_btn.configure(text=f"▶  Start Macro ({key})", fg_color="#1f9d55", hover_color="#187a43")
-            self._shown_running = running
-        self.root.after(400, self._sync_start_btn)
+            for b in buttons:
+                if running:
+                    b.configure(text=f"■  Stop ({key})", fg_color="#d9483b", hover_color="#b83a2f")
+                else:
+                    b.configure(text=f"▶  Start ({key})", fg_color="#1f9d55", hover_color="#187a43")
+            self._shown_running, self._shown_buttons = running, len(buttons)
+            nav = getattr(self, "tabview", None)
+            if nav is not None and hasattr(nav, "set_status") and not running:
+                nav.set_status("Ready", False)
+        self._update_bar_metrics()
+
+    def _build_bottom_bar(self):
+        bar = self.tabview.bottom
+        self.bar_start_btn = ctk.CTkButton(bar, text="", width=130, height=34, corner_radius=8, font=(FONT, 13, "bold"),
+                                           command=self.toggle_macro)
+        self.bar_start_btn.pack(side="left", padx=(12, 6), pady=8)
+        ctk.CTkButton(bar, text="⇆ Snap", width=74, height=34, corner_radius=8, font=(FONT, 12, "bold"),
+                      fg_color="#34463d", hover_color="#2a3a33", command=self.snap_workspace).pack(side="left", pady=8)
+        self.bar_metrics = ctk.CTkLabel(bar, text="", font=(FONT, 12), text_color="#cfc6ab", anchor="e")
+        self.bar_metrics.pack(side="right", padx=12)
+        self._shown_running = None
+        self.root.after_idle(self._sync_start_btn)
+
+    def _update_bar_metrics(self):
+        lbl = getattr(self, "bar_metrics", None)
+        if lbl is None:
+            return
+        try:
+            if not lbl.winfo_exists():
+                return
+            parts = []
+            lg = self.logic
+            target = getattr(lg, "target", None)
+            if isinstance(target, dict) and target.get("name"):
+                parts.append(f"Move: {target['name']}")
+            gold = getattr(lg, "gold_est", None)
+            if gold is not None:
+                parts.append(f"Gold: {int(gold):,}")
+            for label, fn in self._run_counters()[:2]:
+                parts.append(f"{label}: {fn()}")
+            lbl.configure(text="   |   ".join(parts[:3]))
+        except Exception:
+            pass
 
     def refresh_macro(self):
         def stop():
@@ -1437,6 +1536,10 @@ class SpatialGUI(StartCheck, LibraryPages, RoutePages, PopupPages):
                 pass
             return
         self._remember(msg)
+        running = bool(getattr(self.logic, "running", False) or getattr(self.logic, "test_running", False))
+        nav = getattr(self, "tabview", None)
+        if running and nav is not None and hasattr(nav, "set_status"):
+            nav.set_status(msg, True)
         if not hasattr(self, 'status_label'):
             return
         try:

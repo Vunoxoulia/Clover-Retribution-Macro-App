@@ -1,3 +1,23 @@
+WHAT'S NEW IN V7
+================
+
+Library (rewritten for the new Clover Training)
+- Stand by the chair and press F6: it walks to the wisp, picks Clover Training, reads the price, picks your move,
+  clicks the clovers and uses "Study again" until the move is maxed - then the next move
+- Moves are read from the wisp (Sync, F4) with their level; untick a move to ignore it
+- T1 / T2, Focus or Rotate, training order, and "keep gold" (stops before going below it)
+- Sees the minigame by "Close the book" and the results by "Study finished" - works at any window size
+- Clover clicks wait for Roblox's hand cursor, so they count; red, gold and silver clovers
+- No more hotbar gold check, button pictures or Full Auto Setup
+- New Setup page: How to use (with where to stand), Route, Training, Moves, Advanced
+
+Every macro
+- Saved spots (pop ups, fishing, mining, Skill hotbar and areas) follow the Roblox window if you move or resize it
+- Snap workspace: Roblox on the left, the macro on the right (sidebar and bottom bar)
+- New V7 look: dark theme, header with live status, Start / Stop always at the bottom
+- Picking a box or spot works on every monitor
+- Shorter help texts
+
 WHAT'S NEW IN V6.5.2
 ====================
 

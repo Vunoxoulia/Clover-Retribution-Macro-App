@@ -9,8 +9,8 @@ def take_frozen(region):
     import threading
     if LAST_SHOT is None or threading.current_thread() is not threading.main_thread():
         return None
-    shot, when = LAST_SHOT
-    x1, y1, x2, y2 = (int(v) for v in region)
+    shot, when, ox, oy = LAST_SHOT
+    x1, y1, x2, y2 = (int(v) - o for v, o in zip(region, (ox, oy, ox, oy)))
     if time.time() - when > 5 or x1 < 0 or y1 < 0 or x2 > shot.width or y2 > shot.height or x2 <= x1 or y2 <= y1:
         return None
     LAST_SHOT = None
@@ -21,31 +21,71 @@ def take_frozen(region):
 def clip_to_shot(region):
     if LAST_SHOT is None:
         return list(region)
-    shot = LAST_SHOT[0]
+    shot, _, ox, oy = LAST_SHOT
     l, t, r, b = region
-    return [max(0, l), max(0, t), min(shot.width, r), min(shot.height, b)]
+    return [max(ox, l), max(oy, t), min(ox + shot.width, r), min(oy + shot.height, b)]
+
+
+def virtual_desktop():
+    """(left, top, width, height) of all monitors together; left/top can be negative (a monitor left of or
+    above the main one)."""
+    try:
+        import ctypes
+        u = ctypes.windll.user32
+        w, h = u.GetSystemMetrics(78), u.GetSystemMetrics(79)
+        if w > 0 and h > 0:
+            return u.GetSystemMetrics(76), u.GetSystemMetrics(77), w, h
+    except Exception:
+        pass
+    return None
+
+
+def primary_size():
+    try:
+        import ctypes
+        u = ctypes.windll.user32
+        return u.GetSystemMetrics(0), u.GetSystemMetrics(1)
+    except Exception:
+        return None
 
 
 class _FrozenScreen:
+    """A frozen picture of EVERY monitor, shown on top of them all, to drag a box / click a spot on.
+    Canvas coordinates + (ox, oy) = real screen coordinates (ox/oy are negative when a monitor sits left of or
+    above the main one)."""
     HINT = ""
 
     def __init__(self, cursor="cross"):
         import PIL.ImageGrab
         from PIL import ImageTk
-        self.shot = PIL.ImageGrab.grab().convert("RGB")
+        vd = virtual_desktop()
+        try:
+            self.shot = PIL.ImageGrab.grab(all_screens=True).convert("RGB")
+        except TypeError:
+            self.shot = PIL.ImageGrab.grab().convert("RGB")
+            vd = None
+        if vd and (self.shot.width, self.shot.height) != (vd[2], vd[3]):
+            vd = None                                    # can't line the picture up with the monitors: main only
+            self.shot = PIL.ImageGrab.grab().convert("RGB")
+        self.ox, self.oy = (vd[0], vd[1]) if vd else (0, 0)
         if self.shot.getextrema() == ((0, 0), (0, 0), (0, 0)):
             from utils import backup_screen_image
-            self.shot = backup_screen_image(self.shot.size) or self.shot
+            self.shot = backup_screen_image(self.shot.size, (self.ox, self.oy)) or self.shot
         self.root = tk.Toplevel()
         self.root.attributes('-topmost', True)
-        self.root.attributes('-fullscreen', True)
+        if vd:
+            self.root.overrideredirect(True)
+            self.root.geometry(f"{self.shot.width}x{self.shot.height}+{self.ox}+{self.oy}")
+        else:
+            self.root.attributes('-fullscreen', True)
         self.root.config(cursor=cursor)
         self.canvas = tk.Canvas(self.root, cursor=cursor, highlightthickness=0, bd=0)
         self.canvas.pack(fill="both", expand=True)
         self._photo = ImageTk.PhotoImage(self.shot)
         self.canvas.create_image(0, 0, image=self._photo, anchor="nw")
         if self.HINT:
-            self._label(self.shot.width // 2, 24, self.HINT + "   (Esc to cancel)")
+            pw = (primary_size() or (self.shot.width, 0))[0]
+            self._label(-self.ox + pw // 2, -self.oy + 24, self.HINT + "   (Esc to cancel)")
         self.root.bind("<Escape>", lambda e: self.cancel())
         self.root.protocol("WM_DELETE_WINDOW", self.cancel)
         self.root.focus_force()
@@ -103,8 +143,8 @@ class Overlay(_FrozenScreen):
         y2 = max(self.start_y, end_y)
         self.root.destroy()
         global LAST_SHOT
-        LAST_SHOT = (self.shot, time.time())
-        self.callback(x1, y1, x2, y2)
+        LAST_SHOT = (self.shot, time.time(), self.ox, self.oy)
+        self.callback(x1 + self.ox, y1 + self.oy, x2 + self.ox, y2 + self.oy)
 
 
 class PersistentOverlay:
@@ -214,7 +254,7 @@ class PointSelector(_FrozenScreen):
         self.root.bind("<Button-1>", self.on_click)
 
     def on_click(self, event):
-        x, y = event.x, event.y
+        x, y = event.x + self.ox, event.y + self.oy
         self.root.destroy()
         self.callback(x, y)
 

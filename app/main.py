@@ -35,7 +35,7 @@ import sys
 import ctypes
 import os
 
-VERSION = "6.5.2"
+from version import VERSION
 
 def get_resource_path(relative_path):
     

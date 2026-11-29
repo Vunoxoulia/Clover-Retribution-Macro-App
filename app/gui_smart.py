@@ -105,6 +105,9 @@ class SmartMacroGUI(StartCheck):
     def setup_ui(self):
         ctk.set_appearance_mode("dark")
         self.nav = SidebarNav(self.root, self.root.title())
+        from version import BADGE
+        self.nav.build_header(self.root.title(), BADGE)
+        self.nav.bottom.pack_forget()          # the Skill macro keeps its own Start / status bar at the top
         if self._fitted_width < 920:
             self.root.after_idle(lambda: self.nav.set_collapsed(True))
         bar = ctk.CTkFrame(self.nav.content, **CARD)
@@ -617,10 +620,9 @@ class SmartMacroGUI(StartCheck):
         ctk.CTkButton(row2, text="Test", width=50, height=24, fg_color="#34463d", command=test).pack(side="left", padx=4)
         status.pack(side="left", padx=6)
         show()
-        help_box(card, "Every that many minutes it clicks the menu button (found by the picture you capture), then "
-                       "the line with your text (e.g. Main Menu), then the OK that pops up - that resets the game's "
-                       "lag. The OK is found with the OK button picture from the Pop Up page. Anything it can't find "
-                       "is skipped (nothing is clicked blindly). Test runs it once now.", title)
+        help_box(card, "Every N minutes: menu button -> your text (e.g. Main Menu) -> OK. That resets the lag.\n"
+                       "Needs the menu button picture here and the OK picture on the Pop Up page. Test = run once.",
+                 title)
 
     def _med_settings(self, body):
         d = self.logic.med()
@@ -736,9 +738,8 @@ class SmartMacroGUI(StartCheck):
         head = ctk.CTkFrame(card, fg_color="transparent"); head.pack(fill="x", padx=10, pady=(6, 0))
         t = ctk.CTkLabel(head, text="Mouse aim", font=(FONT, 13, "bold"))
         t.pack(side="left")
-        help_box(card, "Optional. Tick slots, then Pick spot. Order: move mouse → delay before → press → M2/M1 (if ticked) "
-                       "→ delay after. At target = onto the creature set on the Target page, wherever it is at that "
-                       "moment (looked up again before every cast). Clear = use wherever the mouse is.", t)
+        help_box(card, "Optional. Tick slots, then Pick spot.\n"
+                       "At target = aims at the creature from the Target page. Clear = casts where the mouse is.", t)
         row = ctk.CTkFrame(card, fg_color="transparent"); row.pack(fill="x", padx=8, pady=4)
         self.aim_chips_box = ctk.CTkFrame(row, fg_color="transparent", width=1, height=1)
         self.aim_chips_box.pack(side="left")
@@ -1406,10 +1407,9 @@ class SmartMacroGUI(StartCheck):
         top = ctk.CTkFrame(p, **CARD); top.pack(fill="x", pady=4)
         title = ctk.CTkLabel(top, text="Target", font=(FONT, 16, "bold"), text_color="#1c8f52")
         title.pack(anchor="w", padx=10, pady=(8, 0))
-        help_box(top, "With Target on, the Rotation only casts while your creature is on screen. It waits; when the "
-                      "creature shows up it presses the 'When it's found' keys once, waits, then casts your moves for "
-                      "as long as it stays. When it's gone it stops casting at once, presses the 'When it's gone' keys "
-                      "once and waits for the next one. Your Start / Stop key turns it all on and off.", title)
+        help_box(top, "On: casts only while your creature is on screen.\n"
+                      "Found -> presses 'When it's found' once, then casts. Gone -> stops, presses 'When it's gone'.",
+                 title)
         row = ctk.CTkFrame(top, fg_color="transparent"); row.pack(fill="x", padx=8, pady=6)
         sw = ctk.CTkSwitch(row, text="Only cast while the target is on screen", font=(FONT, 13, "bold"),
                            command=lambda: (self._set(t, "enabled", bool(sw.get())), self._refresh_setup_line()))
@@ -1471,16 +1471,10 @@ class SmartMacroGUI(StartCheck):
         cc = ctk.CTkFrame(p, **CARD); cc.pack(fill="x", pady=4)
         ct = ctk.CTkLabel(cc, text="Creature", font=(FONT, 14, "bold"), text_color="#f3ecd8")
         ct.pack(anchor="w", padx=10, pady=(8, 0))
-        help_box(cc, "Easiest: press Teach and drag a box around the creature - it picks the colours and numbers "
-                     "itself and checks them on that screen. Each Teach saves a look, and it's found when any look fits: "
-                     "by day what stands out from the background, at night its colours. So teach it once by day and "
-                     "once at night, then press Test to see what it picks. If it picks a tree or a black figure, "
-                     "set an Area around where the creature usually is. The Area has to be much bigger than the "
-                     "creature. "
-                     "By hand: Colour 1 = something only this creature has (e.g. its glowing marks). Colour 2 (optional) = "
-                     "a colour that sits right on it (e.g. its body): then both must be together, so a red rock next "
-                     "to a dark wall doesn't count. Tol = how much the colour may change with fog / night (higher = "
-                     "looser). Area = where to look (empty = the whole Roblox window). Test looks once, right now.", ct)
+        help_box(cc, "Easiest: Teach, then drag a box around the creature. Teach once by day and once at night.\n"
+                     "Test shows what it finds. Finds a tree or rock? Set an Area (much bigger than the creature).\n"
+                     "By hand: Colour 1 = only this creature has it, Colour 2 = sits right on it (optional), "
+                     "Tol = how much fog / night may change it.", ct)
         row = ctk.CTkFrame(cc, fg_color="transparent"); row.pack(fill="x", padx=8, pady=6)
         names = lambda: list(t.setdefault("creatures", {})) or [t.get("creature") or "Creature 1"]
         lg.creature()

@@ -542,10 +542,8 @@ def general_settings(parent, settings):
     mk = ctk.CTkFrame(parent, **CARD); mk.pack(fill="x", padx=8, pady=4)
     t = ctk.CTkLabel(mk, text="Mouse and keys", font=(FONT, 13, "bold"), anchor="w")
     t.pack(anchor="w", padx=8, pady=(6, 2))
-    help_box(mk, "Wait before each click: after the mouse arrives on a button, the macro waits this long before "
-                 "clicking, so Roblox notices the mouse first. Raise it if clicks get missed.\n"
-                 "Keep Roblox in focus: if another window comes to the front, the macro brings Roblox back "
-                 "before pressing keys.", t)
+    help_box(mk, "Wait before each click: pause after the mouse arrives. Raise it if clicks get missed.\n"
+                 "Keep Roblox in focus: brings Roblox back to the front before pressing keys.", t)
     row = ctk.CTkFrame(mk, fg_color="transparent"); row.pack(anchor="w", padx=12, pady=2)
     ctk.CTkLabel(row, text="Wait before each click", font=(FONT, 12)).pack(side="left")
 
@@ -563,9 +561,8 @@ def general_settings(parent, settings):
     ck = ctk.CTkFrame(parent, **CARD); ck.pack(fill="x", padx=8, pady=4)
     t = ctk.CTkLabel(ck, text="Screenshots and keys", font=(FONT, 13, "bold"), anchor="w")
     t.pack(anchor="w", padx=8, pady=(6, 2))
-    help_box(ck, "The macros see the game with screenshots and listen for your hotkeys with a key hook. On some PCs "
-                 "one of those doesn't work (black screenshots, hotkeys that don't react) - then a backup way is used "
-                 "by itself. Check shows which way works on this PC. Keep Roblox open (not minimized) for it.", t)
+    help_box(ck, "If screenshots come back black or hotkeys don't react, a backup way is used by itself.\n"
+                 "Check shows which way works on this PC (keep Roblox open).", t)
     row = ctk.CTkFrame(ck, fg_color="transparent"); row.pack(fill="x", padx=12, pady=(2, 2))
     result = ctk.CTkLabel(ck, text="", font=(FONT, 12), justify="left", anchor="w", wraplength=420)
 

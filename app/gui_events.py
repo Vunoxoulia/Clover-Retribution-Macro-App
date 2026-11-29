@@ -179,11 +179,8 @@ class EventsPage:
                                 font=(FONT, 12))
         ping_lbl.pack(side="left")
         self._time_combo(row, "chat_ping", ["0", "120", "300", "600", "900"], 300).pack(side="left", padx=4)
-        help_box(ck, "Each check, every window's chat must be readable (or, right after /clear, its Here / Global "
-                     "tabs) and its text must change now and then. If not for this long - two checks in a row - "
-                     "you get a warning (and 'OK again' when it's fixed). A closed or minimized Roblox window is "
-                     "reported too. Checks only happen every 'Check every' seconds, or between rounds while "
-                     "Library / Mining / Fishing run, so keep this longer than that.", ping_lbl)
+        help_box(ck, "Warns when a window's chat can't be read or stops changing for this long, or a Roblox "
+                     "window closes. Keep it longer than 'Check every'.", ping_lbl)
         ping_post = ctk.CTkCheckBox(ck, text="Also post chat warnings to Discord", font=(FONT, 12),
                                     command=lambda: (self.cfg.__setitem__("chat_ping_post", bool(ping_post.get())),
                                                      self._save()))
