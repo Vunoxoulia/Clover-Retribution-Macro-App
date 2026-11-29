@@ -479,6 +479,46 @@ class RobloxInputDriver:
                 time.sleep(0.03)
 
     @classmethod
+    def nudge(cls, dx, dy):
+        """A RELATIVE mouse move, like a real mouse sends. Roblox often doesn't treat an absolute jump as
+        'the cursor entered this button' (no hover, the cursor stays an arrow); a small relative move does."""
+        with cls._lock:
+            if IS_WINDOWS:
+                extra = ctypes.c_ulong(0)
+                ii_ = Input_I()
+                ii_.mi = MouseInput(int(dx), int(dy), 0, MOUSEEVENTF_MOVE, 0, ctypes.pointer(extra))
+                inp = Input(ctypes.c_ulong(INPUT_MOUSE), ii_)
+                ctypes.windll.user32.SendInput(1, ctypes.pointer(inp), ctypes.sizeof(inp))
+            else:
+                cls._mouse.move(int(dx), int(dy))
+
+    @classmethod
+    def press_here(cls, duration=0.04, button='left', guard=False):
+        """Click where the cursor already is (no extra jump, which could undo the hover)."""
+        with cls._lock:
+            if IS_WINDOWS:
+                if guard:
+                    pt = cursor_pos()
+                    if pt and not roblox_point_ok(*pt):
+                        return False
+                down, up = ((MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP) if button == 'left'
+                            else (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP))
+                extra = ctypes.c_ulong(0)
+                for flag, pause in ((down, duration), (up, 0)):
+                    ii_ = Input_I()
+                    ii_.mi = MouseInput(0, 0, 0, flag, 0, ctypes.pointer(extra))
+                    inp = Input(ctypes.c_ulong(INPUT_MOUSE), ii_)
+                    ctypes.windll.user32.SendInput(1, ctypes.pointer(inp), ctypes.sizeof(inp))
+                    if pause:
+                        time.sleep(pause)
+            else:
+                b = Button.left if button == 'left' else Button.right
+                cls._mouse.press(b)
+                time.sleep(duration)
+                cls._mouse.release(b)
+        return True
+
+    @classmethod
     def wheel(cls, notches):
         """Scroll the mouse wheel where the cursor is. notches > 0 = up, < 0 = down."""
         n = int(notches)
@@ -532,6 +572,39 @@ class RobloxInputDriver:
                 time.sleep(duration)
                 cls._mouse.release(pynput_button)
         return True
+
+
+class _CursorInfo(ctypes.Structure):
+    _fields_ = [("cbSize", ctypes.c_uint32), ("flags", ctypes.c_uint32), ("hCursor", ctypes.c_void_p),
+                ("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+
+def cursor_shape():
+    """Handle of the cursor picture Windows shows right now (arrow, hand...), 0 if unknown.
+    Roblox switches to the pointing hand while the cursor is over a button it registered."""
+    if not IS_WINDOWS:
+        return 0
+    try:
+        ci = _CursorInfo()
+        ci.cbSize = ctypes.sizeof(_CursorInfo)
+        if ctypes.windll.user32.GetCursorInfo(ctypes.byref(ci)):
+            return int(ci.hCursor or 0)
+    except Exception:
+        pass
+    return 0
+
+
+def cursor_pos():
+    if not IS_WINDOWS:
+        return None
+    try:
+        from ctypes import wintypes
+        p = wintypes.POINT()
+        if ctypes.windll.user32.GetCursorPos(ctypes.byref(p)):
+            return p.x, p.y
+    except Exception:
+        pass
+    return None
 
 
 def roblox_point_ok(x, y):

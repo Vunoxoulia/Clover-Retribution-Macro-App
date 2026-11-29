@@ -24,7 +24,7 @@ STUDY_SECONDS = 45.0
 # Clover clicks: Roblox only sees the cursor over a clover a frame or two after it got there, so the cursor
 # slides in, rests, then clicks with a hold Roblox can't miss. (A jump + instant click was often ignored.)
 CLOVER_GLIDE = 0.04      # s to slide to the clover
-CLOVER_REST = 0.035      # s to rest on it before pressing
+CLOVER_HOVER_MAX = 0.25  # s of 1 px relative nudges at most, waiting for the cursor to turn into a hand
 CLOVER_HOLD = 0.045      # s the button stays down
 CLOVER_RECLICK = 0.4     # s before the same spot is clicked again
 TIERS = ("t1", "t2")
@@ -60,6 +60,7 @@ class LibraryLogic(RouteNav):
         self._alive_fn = lambda: self.running
         self._run_id = 0
         self._chat_hidden = False
+        self._arrow = 0
         self._reset_run()
 
     def _reset_run(self):
@@ -788,8 +789,20 @@ class LibraryLogic(RouteNav):
         self.play_minigame(vp)
         return "RESULTS"
 
+    def _learn_arrow(self, vp):
+        """The cursor's look over plain game picture (the arrow), to tell when it turns into the hand."""
+        from utils import cursor_shape
+        RobloxInputDriver.move_to(*vp.pt(*G.PARK))
+        for dx in (1, -1, 1, -1):
+            RobloxInputDriver.nudge(dx, 0)
+            time.sleep(0.02)
+        self._arrow = cursor_shape()
+
     def _click_clover(self, x, y):
-        """Slide to (x, y), rest so Roblox sees the cursor over the clover, wiggle 1 px, then click."""
+        """Slide to (x, y), then nudge the mouse 1 px back and forth with RELATIVE moves until Roblox shows the
+        pointing hand (it registered the hover), then click right there without moving again.
+        Returns (clicked, hand_seen)."""
+        from utils import cursor_shape
         with RobloxInputDriver._lock:
             try:
                 sx, sy = RobloxInputDriver._mouse.position
@@ -799,11 +812,24 @@ class LibraryLogic(RouteNav):
             for k in range(1, steps + 1):
                 RobloxInputDriver.move_to(int(sx + (x - sx) * k / steps), int(sy + (y - sy) * k / steps))
                 time.sleep(CLOVER_GLIDE / steps)
-            RobloxInputDriver.move_to(x + 1, y)
+            arrow = getattr(self, "_arrow", 0)
+            hand = False
+            end = time.perf_counter() + CLOVER_HOVER_MAX
+            n = 0
+            while time.perf_counter() < end:
+                RobloxInputDriver.nudge(1 if n % 2 == 0 else -1, 0)
+                n += 1
+                time.sleep(0.016)
+                shape = cursor_shape()
+                if arrow and shape and shape != arrow:
+                    hand = True
+                    break
+                if not arrow and n >= 4:      # can't read the cursor: a few nudges, then click anyway
+                    break
+            if n % 2:                         # end on the clover's own spot
+                RobloxInputDriver.nudge(-1, 0)
             time.sleep(0.012)
-            RobloxInputDriver.move_to(x, y)
-            time.sleep(CLOVER_REST)
-            return RobloxInputDriver.click_at(x, y, duration=CLOVER_HOLD, guard=True)
+            return RobloxInputDriver.press_here(duration=CLOVER_HOLD, guard=True), hand
 
     def play_minigame(self, vp):
         cell, near = max(8, vp.px(16)), vp.px(30)
@@ -815,6 +841,10 @@ class LibraryLogic(RouteNav):
         last_log = start
         self.studying.set()
         self.app.log(f"Minigame: {self._study_name or '?'} - clicking clovers.")
+        hands = 0
+        self._learn_arrow(vp)
+        if not self._arrow:
+            self.app.log("   (can't read the cursor's look - clicking after a few nudges instead of waiting for the hand)")
         try:
             while self.alive():
                 t0 = time.perf_counter()
@@ -861,7 +891,13 @@ class LibraryLogic(RouteNav):
                 fresh.sort(key=lambda c: (c[0] - last_xy[0]) ** 2 + (c[1] - last_xy[1]) ** 2)
                 for x, y, kind in fresh[:2]:
                     ax, ay = vp.to_abs(x, y)
-                    if self._click_clover(ax, ay):
+                    clicked, hand = self._click_clover(ax, ay)
+                    hands += hand
+                    if self._arrow and not hands and sum(counts.values()) >= 6:
+                        # The cursor's look never changes on this PC: stop waiting for the hand (saves 0.25 s/click).
+                        self._arrow = 0
+                        self.app.log("   The hand cursor isn't readable here - clicking after a few nudges instead.")
+                    if clicked:
                         counts[kind] += 1
                         recent.append((x, y, time.perf_counter()))
                         last_xy = (x, y)
@@ -876,8 +912,10 @@ class LibraryLogic(RouteNav):
         finally:
             self.studying.clear()
         note = f" ({skipped} clicks skipped: Roblox wasn't in front)" if skipped else ""
+        total = sum(counts.values())
+        hover = f" Hand cursor on {hands} of {total} clicks." if self._arrow and total else ""
         self.app.log(f"Minigame over: clicked {counts['red']} red, {counts['gold']} gold, "
-                     f"{counts['silver']} silver{note}.")
+                     f"{counts['silver']} silver{note}.{hover}")
 
     # --- RESULTS ----------------------------------------------------------------------------------------------
     def _results_buttons(self, vp):
