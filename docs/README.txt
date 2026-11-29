@@ -10,15 +10,18 @@ Library (rewritten for the new Clover Training)
 - T1 / T2, Focus or Rotate, training order, and "keep gold" (stops before going below it)
 - Works at any window size
 - No more hotbar gold check, button pictures or Full Auto Setup
-- New Setup page: How to use (with where to stand), Route, Training, Moves, Advanced
+- New Setup page: How to use, Route, Training, Moves, Advanced
 
 Every macro
+- How to use card at the top of every macro (Library, Mining, Fishing, Skill): numbered steps, each with the
+  button to click (or the key to press) right there - and pictures for the Library (Sync result, where to stand)
 - Saved spots (pop ups, fishing, mining, Skill hotbar and areas) follow the Roblox window if you move or resize it
 - Snap workspace: Roblox on the left, the macro on the right
 - New V7 look: dark theme, header with live status, Start / Stop always at the bottom
 - Picking a box or spot works on every monitor
+- Choosing your own sound works again (the file picker stays in front and tells you if something goes wrong)
 
-PPREREQUISITES & SYSTEM REQUIREMENTS
+PREREQUISITES & SYSTEM REQUIREMENTS
 ==================================
 
 SOFTWARE REQUIREMENTS:
@@ -33,9 +36,10 @@ HARDWARE REQUIREMENTS:
 - GPU: Any modern GPU. (NVIDIA GPUs with CUDA support will make OCR significantly faster).
 
 DISPLAY SETTINGS:
-- Resolution: Optimized for 1920x1080.
-- Windows Scaling: 100% is strongly recommended.
+- Resolution: any - the macros follow the Roblox window's size and position (1920x1080 tested most).
+- Windows Scaling: 100% is recommended.
 - Game Mode: Windowed or Borderless Windowed mode is required for screen capture.
+- Tip: Snap workspace puts Roblox on the left and the macro on the right, so nothing covers the game.
 
 INSTALLING PYTHON:
 1. Download Python: Go to https://www.python.org/downloads/
@@ -71,7 +75,6 @@ Yes. The code is open-source. You can inspect `app/utils.py` to see exactly how 
 
 USAGE
 =====
-- Select the desired macro from the tabs.
-- Configure your settings in the 'Settings' tab if needed.
-- Click 'Start' to begin the sequence.
-- Focus the Roblox window immediately after starting.
+- Pick a macro on the menu.
+- Follow the "How to use" card at the top of its page - every step has the button to click right there.
+- Press Start (F6) - in Roblox or on the bar at the bottom. F6 again stops it.
