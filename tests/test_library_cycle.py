@@ -185,10 +185,22 @@ class CycleTests(unittest.TestCase):
         self.assertEqual(game.screen_checks_before_first_walk, 0)
         self.assertEqual(picks(game.events)[0], "MOVE")
 
-    def test_a_move_gone_from_the_list_is_maxed_without_reading_levels(self):
-        game = FakeGame(["Mana Wisp"], {"Mana Wisp": 1})           # Rift Snatch isn't in the list at all
+    def test_missing_move_not_studied_this_run_is_never_called_maxed(self):
+        # Rift Snatch isn't in the list, but the macro never left it after a study: that can only be lag / a slow
+        # list, so it's read again (and finally stops) - it is NOT marked maxed.
+        game = FakeGame(["Mana Wisp"], {"Mana Wisp": 1})
         lg = self.run_loop(game, ["Rift Snatch", "Mana Wisp"])
-        self.assertEqual(picks(game.events)[:4], ["MOVE", "TIER", "PICK Mana Wisp", "MINIGAME"])
+        self.assertNotIn("PICK Mana Wisp", picks(game.events))
+        self.assertFalse(next(m for m in lg.moves() if m["name"] == "Rift Snatch")["maxed"])
+        self.assertTrue(any("isn't in the wisp's list" in e for e in game.events))   # a clear stop reason
+
+    def test_maxed_only_after_leaving_that_move(self):
+        game = FakeGame(["Rift Snatch", "Mana Wisp"], {"Rift Snatch": 1, "Mana Wisp": 1})
+        lg = self.run_loop(game, ["Rift Snatch", "Mana Wisp"])
+        ev = picks(game.events)
+        # Rift Snatch: studied -> no Study again -> LEAVE -> gone from the list -> maxed -> Mana Wisp next
+        self.assertEqual(ev[:9], ["MOVE", "TIER", "PICK Rift Snatch", "MINIGAME", "LEAVE",
+                                  "MOVE", "TIER", "PICK Mana Wisp", "MINIGAME"])
         self.assertTrue(next(m for m in lg.moves() if m["name"] == "Rift Snatch")["maxed"])
 
     def test_misread_level_text_doesnt_retire_a_move(self):

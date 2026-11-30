@@ -78,6 +78,10 @@ class LibraryLogic(RouteNav):
         self._skip_note = 0.0
         self._picked = None
         self._arrow_tried = False
+        # Moves the macro left after studying them (no Study again button, or Rotate). Only these may be found
+        # "maxed" by being gone from the list - any other missing move is the list still loading (lag).
+        self._left_moves = set()
+        self._missing = {}
 
     # ------------------------------------------------------------------------------------------------------
     # small helpers
@@ -820,7 +824,17 @@ class LibraryLogic(RouteNav):
             if not complete:
                 self._leave_dialogue(vp)
                 raise StepFailed(f"couldn't read the whole move list to find {name}")
-            # The game's rule: a maxed move disappears from the list. Gone after two full reads = maxed.
+            if not any(V.same_move(name, m) for m in self._left_moves):
+                # Not one we just left after studying it: it can't have maxed since - the list is late (lag).
+                self._leave_dialogue(vp)
+                self._missing[name] = self._missing.get(name, 0) + 1
+                if self._missing[name] >= 3:
+                    raise StopLibrary(f"{name} isn't in the wisp's list. If it's maxed, untick it in Setup -> Moves "
+                                      "(or press Sync, F4) and start again.")
+                raise StepFailed(f"{name} isn't showing in the list yet - reading it again (lag?)")
+            # The game's rule: a maxed move disappears from the list. Left after its last study, gone after two
+            # full reads = maxed.
+            self._left_moves = {m for m in self._left_moves if not V.same_move(name, m)}
             self.app.log(f"{name} isn't in the list any more - it's maxed.")
             self.set_move(name, maxed=True)
             self.target = self.pick_target()
@@ -1104,6 +1118,7 @@ class LibraryLogic(RouteNav):
             # No Study again button: leave. Whether the move is done is decided by the list next time
             # (a maxed move isn't in it any more) - never by reading a level.
             self.app.log("No Study again button - leaving.")
+            self._note_left(name)
             self._click(*leave_xy)
             return "AFTER_LEAVE"
         again_price = kind[1] if kind[1] is not None else self.price
@@ -1120,6 +1135,7 @@ class LibraryLogic(RouteNav):
         if rotate and len(self.candidates()) > 1:
             self.app.log("Rotating to the next move.")
             self._rotating = True
+            self._note_left(name)
             self._click(*leave_xy)
             return "AFTER_LEAVE"
         if left_xy is None:
@@ -1145,6 +1161,12 @@ class LibraryLogic(RouteNav):
         return False
 
     # --- AFTER LEAVE ------------------------------------------------------------------------------------------
+    def _note_left(self, studied):
+        """Remember the move just left (the one picked from the list, and the study's title if it differs)."""
+        for n in ((self.target or {}).get("name"), studied):
+            if n and n != "?":
+                self._left_moves.add(n)
+
     def _st_after_leave(self):
         self._wait_state(lambda s: s == V.WORLD, 4.0)
         self.toggle_chat("show")
