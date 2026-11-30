@@ -130,8 +130,16 @@ def _anchor_template(name, height):
 
 def anchor_score(frame, vp, name):
     """How well a fixed text ('Close the book', 'Study finished') matches inside its search area (0..1)."""
-    tpl = _anchor_template(name, vp.H)
-    if tpl is None or frame is None:
+    if frame is None:
+        return 0.0
+    # The text's size follows the UI scale; in a narrow window that is the width's, so try both sizes.
+    heights = {int(vp.H), int(round(G.REF_H * vp.s))}
+    return max(_anchor_score_at(frame, vp, name, h) for h in heights)
+
+
+def _anchor_score_at(frame, vp, name, height):
+    tpl = _anchor_template(name, height)
+    if tpl is None:
         return 0.0
     x1, y1, x2, y2 = vp.lrect(ANCHORS[name][2])
     crop = frame[y1:y2, x1:x2]
@@ -272,16 +280,27 @@ def is_skip(text):
     return norm(text) in ("skip", "skip>", "skipp")
 
 
+def _like(words, target, ratio):
+    return any(difflib.SequenceMatcher(None, w, target).ratio() >= ratio for w in words)
+
+
 def tier_of(text):
-    """'t1' for '[Clover Training]', 't2' for '[Clover Training T2]', None otherwise."""
+    """'t1' for '[Clover Training]', 't2' for '[Clover Training T2]', None otherwise.
+    Small Roblox windows give misread text ('rescarch Trainingl'), so the words are matched loosely."""
     n = norm(text)
+    words = re.findall(r"[a-z0-9]+", (text or "").lower())
     i = n.find("clovertraining")
     if i < 0:
         i = n.find("clovertrainlng")
-    if i < 0:
+    if i >= 0:
+        rest = n[i + len("clovertraining"):]
+        t2 = rest.startswith(("t2", "tz", "12", "t"))
+    elif _like(words, "training", 0.8) or _like(words, "research", 0.85):
+        t2 = any(re.fullmatch(r"t[2z]", w) for w in words)
+    else:
         return None
-    rest = n[i + len("clovertraining"):]
-    if rest.startswith(("t2", "tz", "12", "t")) or any(w in n for w in ("harder", "advanced", "restricted")):
+    if t2 or any(w in n for w in ("harder", "advanced", "restricted")) or _like(words, "harder", 0.8) \
+            or _like(words, "advanced", 0.8):
         return "t2"
     return "t1"
 

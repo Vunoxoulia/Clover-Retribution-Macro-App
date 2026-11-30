@@ -160,6 +160,9 @@ class LibraryLogic(RouteNav):
         return True
 
     def _ocr(self, vp, nrect, upscale=2):
+        # A smaller Roblox window means smaller text: enlarge more so the reader sees it at full-size quality
+        # (snapped, 750 px tall -> x3). Capped at 4 to keep it quick.
+        upscale = min(4, max(upscale, round(upscale / max(vp.s, 0.25))))
         r = vp.arect(nrect)
         out = []
         for box, text, conf in self.utils.get_text_from_region(r, upscale=upscale):
@@ -688,6 +691,14 @@ class LibraryLogic(RouteNav):
             return "RESET_DIALOGUE"
         want = "t2" if self.cfg("library_tier", "t1") == "t2" else "t1"
         row = next((r for r in rows if V.tier_of(r["text"]) == want), None)
+        vp = self.vp()
+        for _ in range(3):
+            # In a small window the last button (T2) can be cut off at the bottom: scroll a notch and look again.
+            if row is not None or not any(V.tier_of(r["text"]) for r in rows):
+                break
+            self._scroll(vp, -1)
+            rows = self.option_rows(vp) or rows
+            row = next((r for r in rows if V.tier_of(r["text"]) == want), None)
         if row is None:
             if not any(V.tier_of(r["text"]) for r in rows):
                 self._leave_dialogue()

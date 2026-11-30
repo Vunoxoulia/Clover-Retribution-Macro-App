@@ -131,6 +131,26 @@ class FrameTests(unittest.TestCase):
                 self.assertLessEqual(frac, timer[1])
 
 
+class GeometryTests(unittest.TestCase):
+    def test_reference_window_unchanged(self):
+        vp = G.Viewport((0, 0, 1918, 990))
+        self.assertEqual(vp.s, 1.0)
+        self.assertEqual(vp.pt(*G.OPTIONS_CENTER), (1345, 880))
+
+    def test_wide_window_scales_by_height(self):
+        vp = G.Viewport((0, 0, 2560, 990))           # ultrawide: UI keeps its size, centred
+        self.assertEqual(vp.s, 1.0)
+        self.assertEqual(vp.pt(*G.OPTIONS_CENTER)[0], 1280 + (1345 - 959))
+
+    def test_narrow_window_scales_by_width(self):
+        # Snapped Roblox (1104x750): the buttons were seen at x 722-826 of a 1093 px wide screenshot.
+        vp = G.Viewport((0, 0, 1093, 753))
+        self.assertAlmostEqual(vp.s, 1093 / 1918, places=3)
+        x1, _, x2, _ = vp.arect(G.OPTIONS_COL)
+        self.assertTrue(700 <= x1 <= 730 and 815 <= x2 <= 840, (x1, x2))
+        self.assertTrue(722 < vp.pt(*G.OPTIONS_CENTER)[0] < 826)
+
+
 class TextTests(unittest.TestCase):
     def test_tiers(self):
         self.assertEqual(V.tier_of("I'd like to research. [Clover Training]"), "t1")
@@ -140,6 +160,12 @@ class TextTests(unittest.TestCase):
         self.assertEqual(V.tier_of("I need the harder books. [Clover Training]"), "t2")
         self.assertIsNone(V.tier_of("New opportunities. [Class Reset]"))
         self.assertIsNone(V.tier_of("Nevermind."))
+        # misreads from a small (snapped) Roblox window
+        self.assertEqual(V.tier_of("rescarch Trainingl"), "t1")
+        self.assertEqual(V.tier_of("I'd like to rescarch. [Clovcr Trainlng]"), "t1")
+        self.assertEqual(V.tier_of("I need the hardcr books. [Clovr Trainingl T2]"), "t2")
+        self.assertIsNone(V.tier_of("ortumue Resct]"))
+        self.assertIsNone(V.tier_of("New opportunitics. [Class Rcset]"))
 
     def test_prices(self):
         self.assertEqual(V.parse_price("[You don't know how, but it somehow told you it'll cost 250 gold] "

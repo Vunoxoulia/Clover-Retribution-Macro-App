@@ -43,7 +43,11 @@ class Viewport:
         l, t, r, b = (int(v) for v in rect)
         self.left, self.top = l, t
         self.W, self.H = max(1, r - l), max(1, b - t)
-        self.s = self.H / REF_H
+        # Roblox grows its centred UI with the window height - until the window is narrower than the
+        # reference shape: then the width limits it (a snapped 1104x750 window draws the dialogue at the width
+        # scale, its buttons where nx * W puts them). So the UI scale is the smaller of the two.
+        self.sy = self.H / REF_H
+        self.s = min(self.sy, self.W / REF_W)
         self.dx, self.dy = dx, dy
 
     @property
