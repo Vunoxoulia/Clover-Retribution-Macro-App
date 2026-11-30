@@ -114,13 +114,14 @@ class FakeGame:
         return left, (10, 900), (10, 901)
 
 
-def make_logic(game, moves, mode="focus"):
+def make_logic(game, moves, mode="focus", last_list=None, unticked=()):
     lg = L.LibraryLogic.__new__(L.LibraryLogic)
-    data = {"library_moves": [{"name": n, "enabled": True, "maxed": False} for n in moves],
+    data = {"library_moves": [{"name": n, "enabled": n not in unticked, "maxed": False} for n in moves],
+            "library_last_list": list(last_list or []),
             "library_mode": mode, "library_tier": "t1", "library_max_session_gold": 1000,
             "library_ctrl1_after_leave": False}
     lg.app = types.SimpleNamespace(settings=FakeSettings(data), log=lambda m: game.events.append("log: " + m)
-                                   if "maxed" in m or "Library" in m else None)
+                                   if "gone" in m or "Library" in m else None)
     lg.running = True
     lg._run_id = 0
     lg._arrow = 1
@@ -159,9 +160,9 @@ def picks(events):
 
 
 class CycleTests(unittest.TestCase):
-    def run_loop(self, game, moves, mode="focus"):
+    def run_loop(self, game, moves, mode="focus", **kw):
         from unittest import mock
-        lg = make_logic(game, moves, mode)
+        lg = make_logic(game, moves, mode, **kw)
         with mock.patch.object(L.time, "sleep", lambda s: None):       # the fake game never needs waiting for
             L.LibraryLogic._library_loop(lg)
         return lg
@@ -177,7 +178,7 @@ class CycleTests(unittest.TestCase):
             "LEAVE",
             "MOVE", "TIER",                                          # repeat: nothing left in the list -> done
         ])
-        self.assertTrue(all(m["maxed"] for m in lg.moves()))
+        self.assertEqual(lg.moves(), [])                          # both gone from the list -> removed
 
     def test_start_never_checks_the_screen_before_walking(self):
         game = FakeGame(["Rift Snatch"], {"Rift Snatch": 1})
@@ -185,23 +186,45 @@ class CycleTests(unittest.TestCase):
         self.assertEqual(game.screen_checks_before_first_walk, 0)
         self.assertEqual(picks(game.events)[0], "MOVE")
 
-    def test_missing_move_not_studied_this_run_is_never_called_maxed(self):
-        # Rift Snatch isn't in the list, but the macro never left it after a study: that can only be lag / a slow
-        # list, so it's read again (and finally stops) - it is NOT marked maxed.
+    def test_missing_move_never_seen_in_the_list_is_kept(self):
+        # Rift Snatch isn't in the list and the last list didn't have it either: nothing says it maxed (lag / a
+        # slow list), so it's read again (and finally stops) - it is NOT removed.
         game = FakeGame(["Mana Wisp"], {"Mana Wisp": 1})
         lg = self.run_loop(game, ["Rift Snatch", "Mana Wisp"])
         self.assertNotIn("PICK Mana Wisp", picks(game.events))
-        self.assertFalse(next(m for m in lg.moves() if m["name"] == "Rift Snatch")["maxed"])
+        self.assertIn("Rift Snatch", [m["name"] for m in lg.moves()])
         self.assertTrue(any("isn't in the wisp's list" in e for e in game.events))   # a clear stop reason
 
-    def test_maxed_only_after_leaving_that_move(self):
+    def test_gone_since_the_last_list_is_removed(self):
         game = FakeGame(["Rift Snatch", "Mana Wisp"], {"Rift Snatch": 1, "Mana Wisp": 1})
         lg = self.run_loop(game, ["Rift Snatch", "Mana Wisp"])
         ev = picks(game.events)
-        # Rift Snatch: studied -> no Study again -> LEAVE -> gone from the list -> maxed -> Mana Wisp next
+        # Rift Snatch was in the list (picked from it), then it's gone -> removed from Moves -> Mana Wisp next
         self.assertEqual(ev[:9], ["MOVE", "TIER", "PICK Rift Snatch", "MINIGAME", "LEAVE",
                                   "MOVE", "TIER", "PICK Mana Wisp", "MINIGAME"])
-        self.assertTrue(next(m for m in lg.moves() if m["name"] == "Rift Snatch")["maxed"])
+        self.assertTrue(any("Rift Snatch is gone from the wisp's list" in e for e in game.events))
+
+    def test_remembered_list_from_before_counts(self):
+        # The last list (an earlier run / Sync) had Rift Snatch; now it's gone -> removed right away.
+        game = FakeGame(["Mana Wisp"], {"Mana Wisp": 1})
+        lg = self.run_loop(game, ["Rift Snatch", "Mana Wisp"], last_list=["Rift Snatch", "Mana Wisp"])
+        self.assertEqual(picks(game.events)[:4], ["MOVE", "TIER", "PICK Mana Wisp", "MINIGAME"])
+        self.assertNotIn("Rift Snatch", [m["name"] for m in lg.moves()])
+
+    def test_unticked_move_is_never_touched(self):
+        game = FakeGame(["Mana Wisp"], {"Mana Wisp": 1})
+        lg = self.run_loop(game, ["Rift Snatch", "Mana Wisp"], last_list=["Rift Snatch", "Mana Wisp"],
+                           unticked=("Rift Snatch",))
+        rift = next(m for m in lg.moves() if m["name"] == "Rift Snatch")
+        self.assertFalse(rift["enabled"])
+
+    def test_a_wrongly_removed_move_comes_back(self):
+        lg = make_logic(FakeGame([], {}), ["Rift Snatch"], last_list=["Rift Snatch"])
+        lg._compare_with_last_list(["Mana Wisp"], complete=True)      # a bad read: Rift Snatch "gone"
+        self.assertNotIn("Rift Snatch", [m["name"] for m in lg.moves()])
+        lg.upsert_rows(["Rift Snatch", "Mana Wisp"])                 # next full read sees it again
+        lg._compare_with_last_list(["Rift Snatch", "Mana Wisp"], complete=True)
+        self.assertIn("Rift Snatch", [m["name"] for m in lg.moves() if m["enabled"]])
 
     def test_misread_level_text_doesnt_retire_a_move(self):
         # The brackets come out as garbage ("Ly O. 6%" / cut off): the name alone still finds the move.

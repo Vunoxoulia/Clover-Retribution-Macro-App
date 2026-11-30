@@ -78,9 +78,6 @@ class LibraryLogic(RouteNav):
         self._skip_note = 0.0
         self._picked = None
         self._arrow_tried = False
-        # Moves the macro left after studying them (no Study again button, or Rotate). Only these may be found
-        # "maxed" by being gone from the list - any other missing move is the list still loading (lag).
-        self._left_moves = set()
         self._missing = {}
 
     # ------------------------------------------------------------------------------------------------------
@@ -347,6 +344,35 @@ class LibraryLogic(RouteNav):
             last_key = key
             self._scroll(vp, -1)
         return None, seen, complete
+
+    def _compare_with_last_list(self, seen, complete):
+        """The game removes a maxed move from the wisp's list. So: a move that was in the last list read but
+        isn't in this one is done - it's taken out of Moves. If that was a misread, the next full read sees it
+        again and upsert_rows() puts it back (a ticked move only - an unticked one is never touched, so a misread
+        can't switch it back on). Only a complete read (down to Nevermind) can show that something is gone; any
+        read updates the last list with what it saw. Returns the names taken out."""
+        last = [n for n in (self.cfg("library_last_list") or []) if n]
+        gone = []
+        if complete:
+            for n in last:
+                if any(V.same_move(n, s) for s in seen):
+                    continue
+                m = self._find_move(self.moves(), n)
+                if m is not None and not m.get("enabled"):
+                    continue                              # unticked: left as it is
+                gone.append(n)
+                self.app.log(f"{n} is gone from the wisp's list (maxed) - removed from Moves.")
+                self.app.settings.mutate(lambda st, n=n: st.__setitem__(
+                    "library_moves", [x for x in st.get("library_moves", []) if not V.same_move(x.get("name", ""), n)]))
+            if gone:
+                self._refresh_gui()
+            keep = list(seen)
+        else:
+            # A partial read (stopped at the wanted move): what it saw is still there, the rest stays as it was.
+            keep = list(seen) + [n for n in last if not any(V.same_move(n, s) for s in seen)]
+        if seen:
+            self.app.settings.set("library_last_list", keep)
+        return gone
 
     def _leave_dialogue(self, vp=None):
         """Click "Nevermind." (scrolling down to it) and wait until the dialogue is gone."""
@@ -791,12 +817,13 @@ class LibraryLogic(RouteNav):
         self.price = price
         self.app.log(f"Price: {price:,} gold per study.")
         if not self.moves() or self.target is None:
-            _, seen, _ = self.scan_list(vp)
+            _, seen, complete = self.scan_list(vp)
             if not seen:
                 self._leave_dialogue(vp)
                 raise StepFailed("couldn't read the move list")
             first = not self.moves()
             self.upsert_rows(seen)
+            self._compare_with_last_list(seen, complete)
             if first:
                 self.app.log(f"Read {len(seen)} moves from the wisp: " + ", ".join(seen)
                              + " - untick any you don't want in Setup -> Moves.")
@@ -815,6 +842,7 @@ class LibraryLogic(RouteNav):
                 seen = seen + [s for s in seen2 if not any(V.same_move(s, x) for x in seen)]
             if seen:
                 self.upsert_rows(seen)
+            gone = self._compare_with_last_list(seen, complete)
             if row:
                 self.app.log(f"Picking {row['text']}")
                 self._study_name = row.get("name") or name
@@ -824,19 +852,16 @@ class LibraryLogic(RouteNav):
             if not complete:
                 self._leave_dialogue(vp)
                 raise StepFailed(f"couldn't read the whole move list to find {name}")
-            if not any(V.same_move(name, m) for m in self._left_moves):
-                # Not one we just left after studying it: it can't have maxed since - the list is late (lag).
+            if not any(V.same_move(name, g) for g in gone):
+                # Missing, but it wasn't in the last list either (never seen there): nothing says it maxed - the list
+                # is late (lag) or the move isn't the wisp's. Read again; never mark it maxed.
                 self._leave_dialogue(vp)
                 self._missing[name] = self._missing.get(name, 0) + 1
                 if self._missing[name] >= 3:
                     raise StopLibrary(f"{name} isn't in the wisp's list. If it's maxed, untick it in Setup -> Moves "
                                       "(or press Sync, F4) and start again.")
                 raise StepFailed(f"{name} isn't showing in the list yet - reading it again (lag?)")
-            # The game's rule: a maxed move disappears from the list. Left after its last study, gone after two
-            # full reads = maxed.
-            self._left_moves = {m for m in self._left_moves if not V.same_move(name, m)}
-            self.app.log(f"{name} isn't in the list any more - it's maxed.")
-            self.set_move(name, maxed=True)
+            # In the last list, gone from this one (read twice) = maxed - _compare_with_last_list marked it.
             self.target = self.pick_target()
             if self.target is None:
                 self._leave_dialogue(vp)
@@ -1118,7 +1143,6 @@ class LibraryLogic(RouteNav):
             # No Study again button: leave. Whether the move is done is decided by the list next time
             # (a maxed move isn't in it any more) - never by reading a level.
             self.app.log("No Study again button - leaving.")
-            self._note_left(name)
             self._click(*leave_xy)
             return "AFTER_LEAVE"
         again_price = kind[1] if kind[1] is not None else self.price
@@ -1135,7 +1159,6 @@ class LibraryLogic(RouteNav):
         if rotate and len(self.candidates()) > 1:
             self.app.log("Rotating to the next move.")
             self._rotating = True
-            self._note_left(name)
             self._click(*leave_xy)
             return "AFTER_LEAVE"
         if left_xy is None:
@@ -1161,12 +1184,6 @@ class LibraryLogic(RouteNav):
         return False
 
     # --- AFTER LEAVE ------------------------------------------------------------------------------------------
-    def _note_left(self, studied):
-        """Remember the move just left (the one picked from the list, and the study's title if it differs)."""
-        for n in ((self.target or {}).get("name"), studied):
-            if n and n != "?":
-                self._left_moves.add(n)
-
     def _st_after_leave(self):
         self._wait_state(lambda s: s == V.WORLD, 4.0)
         self.toggle_chat("show")
@@ -1352,13 +1369,16 @@ class LibraryLogic(RouteNav):
                 price = V.parse_price(text)
                 if price is not None:
                     say(f"{want.upper()} price here: {price:,} gold per study.")
-            _, seen, _ = self.scan_list(vp)
+            _, seen, complete = self.scan_list(vp)
             self._leave_dialogue(vp)
             if not seen:
                 say("Couldn't read any move from the list.")
                 return result
             self.upsert_rows(seen)
+            gone = self._compare_with_last_list(seen, complete)
             say(f"Read {len(seen)} move(s): " + ", ".join(seen))
+            if gone:
+                say("Gone from the list since last time (maxed), removed: " + ", ".join(gone))
             ignored = [m["name"] for m in self.moves() if not m.get("enabled")]
             say("Untick a move in Setup -> Moves to ignore it." if not ignored else
                 "Ignored (not trained): " + ", ".join(ignored))
