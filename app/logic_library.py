@@ -680,6 +680,22 @@ class LibraryLogic(RouteNav):
         raise StepFailed("couldn't close the open dialogue")
 
     # --- SELECT_TIER ------------------------------------------------------------------------------------------
+    def _want_tier(self):
+        """The tier chosen in Setup -> Training (Start and Sync both use it)."""
+        return "t2" if self.cfg("library_tier", "t1") == "t2" else "t1"
+
+    def _find_tier_row(self, rows, want, vp):
+        """The [Clover Training] / [Clover Training T2] button -> (row or None, rows last read).
+        In a small window the last button (T2) can be cut off at the bottom: scroll a notch and look again."""
+        row = next((r for r in rows if V.tier_of(r["text"]) == want), None)
+        for _ in range(3):
+            if row is not None or not any(V.tier_of(r["text"]) for r in rows):
+                break
+            self._scroll(vp, -1)
+            rows = self.option_rows(vp) or rows
+            row = next((r for r in rows if V.tier_of(r["text"]) == want), None)
+        return row, rows
+
     def _st_tier(self):
         rows = self.stable_rows(5.0) or self._rows_back(self.vp(), tries=6)
         if not rows:
@@ -689,16 +705,8 @@ class LibraryLogic(RouteNav):
             raise StopLibrary("that's the Personal Banker, not the wisp / librarian - check the route.")
         if any(V.parse_spell_row(r["text"]) for r in rows):
             return "RESET_DIALOGUE"
-        want = "t2" if self.cfg("library_tier", "t1") == "t2" else "t1"
-        row = next((r for r in rows if V.tier_of(r["text"]) == want), None)
-        vp = self.vp()
-        for _ in range(3):
-            # In a small window the last button (T2) can be cut off at the bottom: scroll a notch and look again.
-            if row is not None or not any(V.tier_of(r["text"]) for r in rows):
-                break
-            self._scroll(vp, -1)
-            rows = self.option_rows(vp) or rows
-            row = next((r for r in rows if V.tier_of(r["text"]) == want), None)
+        want = self._want_tier()
+        row, rows = self._find_tier_row(rows, want, self.vp())
         if row is None:
             if not any(V.tier_of(r["text"]) for r in rows):
                 self._leave_dialogue()
@@ -1237,18 +1245,21 @@ class LibraryLogic(RouteNav):
             if any(V.parse_spell_row(r["text"]) for r in rows):
                 vp = self.vp()
             else:
-                row = next((r for r in rows if V.tier_of(r["text"]) == "t1"), None)
+                want = self._want_tier()
+                button = "[Clover Training T2]" if want == "t2" else "[Clover Training]"
+                row, rows = self._find_tier_row(rows, want, self.vp())
                 if row is None:
-                    say("No '[Clover Training]' button in this dialogue: " + " | ".join(r["text"] for r in rows))
+                    say(f"No '{button}' button in this dialogue: " + " | ".join(r["text"] for r in rows))
                     self._leave_dialogue()
                     return result
+                self.app.log(f"Sync: opening {want.upper()} (Setup -> Training -> Tier).")
                 self._click(row["x"], row["y"])
                 vp = self.vp()
                 self._skip_reply(vp)
                 text = self._stable_text(vp, G.DIALOG_BODY, 4.0, need=lambda t: V.parse_price(t) is not None)
                 price = V.parse_price(text)
                 if price is not None:
-                    say(f"T1 price here: {price:,} gold per study.")
+                    say(f"{want.upper()} price here: {price:,} gold per study.")
             _, seen = self.scan_list(vp)
             self._leave_dialogue(vp)
             if not seen:
