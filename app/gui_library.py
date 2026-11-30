@@ -146,20 +146,6 @@ class LibraryPages:
         pol.set(POLICY_LABELS.get(self.settings.get("library_policy"), POLICY_LABELS["list_order"]))
         pol.grid(row=2, column=1, sticky="w", padx=(8, 0), pady=3)
 
-        ctk.CTkLabel(grid, text="Keep gold", font=(FONT, 12, "bold"), anchor="w").grid(row=3, column=0, sticky="w", pady=3)
-        gold_row = ctk.CTkFrame(grid, fg_color="transparent"); gold_row.grid(row=3, column=1, sticky="ew", padx=(8, 0))
-        reserve = ctk.CTkEntry(gold_row, width=110, font=(FONT, 12))
-        reserve.insert(0, str(int(self.settings.get("library_gold_reserve", 0) or 0)))
-        reserve.pack(side="left")
-
-        def save_reserve(*_):
-            txt = "".join(ch for ch in reserve.get() if ch.isdigit())
-            self.settings.set("library_gold_reserve", int(txt) if txt else 0)
-        reserve.bind("<FocusOut>", save_reserve)
-        save_while_typing(reserve, save_reserve)
-        ctk.CTkLabel(gold_row, text="stop before going below this", font=(FONT, 11),
-                     text_color="#a39d86").pack(side="left", padx=6)
-
     def _moves_card(self, holder):
         moves, head, _ = self._card(holder, "Moves")
         self._moves_title = head.winfo_children()[0]

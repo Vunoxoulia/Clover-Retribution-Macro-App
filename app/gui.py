@@ -1486,9 +1486,6 @@ class SpatialGUI(StartCheck, LibraryPages, RoutePages, PopupPages):
             target = getattr(lg, "target", None)
             if isinstance(target, dict) and target.get("name"):
                 parts.append(f"Move: {target['name']}")
-            gold = getattr(lg, "gold_est", None)
-            if gold is not None:
-                parts.append(f"Gold: {int(gold):,}")
             for label, fn in self._run_counters()[:2]:
                 parts.append(f"{label}: {fn()}")
             lbl.configure(text="   |   ".join(parts[:3]))

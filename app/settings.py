@@ -47,7 +47,6 @@ LIBRARY_DEFAULTS = {
     "library_mode": "focus",
     "library_rotate_every": 1,
     "library_policy": "list_order",
-    "library_gold_reserve": 0,
     "library_max_session_gold": 1000,
     "library_location": "spatial_library",
     "library_return_route": "",

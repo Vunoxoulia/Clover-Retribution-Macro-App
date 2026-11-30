@@ -69,7 +69,6 @@ class LibraryLogic(RouteNav):
 
     def _reset_run(self):
         self.target = None
-        self.gold_est = None
         self.price = None
         self.sessions_on_move = 0
         self._after_leave = False
@@ -496,17 +495,6 @@ class LibraryLogic(RouteNav):
         self.app.log("Pressed Ctrl+1 (after Leave).")
         self._sleep(0.5)
 
-    def _read_gold(self, vp=None):
-        vp = vp or self.vp()
-        gold = V.parse_money(self._text(vp, G.MONEY_ROI))
-        if gold is not None:
-            self.gold_est = gold
-        return gold
-
-    def _budget_ok(self, price):
-        reserve = self._int_cfg("library_gold_reserve", 0)
-        return self.gold_est is None or self.gold_est - price >= reserve
-
     # ------------------------------------------------------------------------------------------------------
     # the run
     # ------------------------------------------------------------------------------------------------------
@@ -581,8 +569,6 @@ class LibraryLogic(RouteNav):
         if st == V.DIALOGUE:
             return "RESET_DIALOGUE"
         # Anything else: just follow the path (walk to the wisp). The checks along the way catch problems.
-        if self._read_gold() is not None:
-            self.app.log(f"Gold on hand: {self.gold_est:,}")
         if self.moves():
             self.target = self.target if (self.target and not self.target.get("maxed")) else self.pick_target()
             if self.target is None:
@@ -766,9 +752,6 @@ class LibraryLogic(RouteNav):
         if price > limit:
             self._leave_dialogue(vp)
             raise StopLibrary(f"this costs {price:,} gold per study - above your limit of {limit:,}.")
-        if not self._budget_ok(price):
-            self._leave_dialogue(vp)
-            raise StopLibrary(f"gold reserve reached ({self.gold_est:,} on hand, {price:,} per study).")
         self.price = price
         self.app.log(f"Price: {price:,} gold per study.")
         if not self.moves() or self.target is None:
@@ -821,9 +804,12 @@ class LibraryLogic(RouteNav):
                 return st
             if st == V.DIALOGUE:
                 body = self._text(vp, G.DIALOG_BODY)
-                if "enoughgold" in V.norm(body):
+                if "enoughgold" in V.norm(body):          # the game's own "Not enough gold"
                     self._leave_dialogue(vp)
-                    raise StopLibrary("not enough gold to start a study.")
+                    if self.cfg("sound_when_done", False):
+                        from utils import play_sound
+                        play_sound("done")
+                    raise StopLibrary("the game says not enough gold.")
                 if picked and not reclicked and time.perf_counter() - start > 2.0:
                     still = next((r for r in self.option_rows(vp)
                                   if V.same_move(picked["text"], r["text"])), None)
@@ -1042,8 +1028,6 @@ class LibraryLogic(RouteNav):
         name = self._study_name or (self.target or {}).get("name") or "?"
         price = self.price if self.price is not None else (kind[1] or 0)
         self.record_session(name, price, info.get("xp", 0))
-        if self.gold_est is not None:
-            self.gold_est -= price
         self.sessions_on_move += 1
         parts = []
         if "score" in info:
@@ -1073,7 +1057,7 @@ class LibraryLogic(RouteNav):
             if self.cfg("sound_when_done", False):
                 from utils import play_sound
                 play_sound("done")
-            raise StopLibrary("out of gold.")
+            raise StopLibrary("the game says not enough gold.")
         if kind[0] == "maxed":
             self.app.log(f"{name} reached its last clover level.")
             self._click(*leave_xy)
@@ -1089,9 +1073,6 @@ class LibraryLogic(RouteNav):
         if again_price > limit:
             self._click(*leave_xy)
             raise StopLibrary(f"Study again costs {again_price:,} gold - above your limit of {limit:,}.")
-        if not self._budget_ok(again_price):
-            self._click(*leave_xy)
-            raise StopLibrary(f"gold reserve reached ({self.gold_est:,} left, {again_price:,} per study).")
         if rotate and len(self.candidates()) > 1:
             self.app.log("Rotating to the next move.")
             self._rotating = True
@@ -1130,7 +1111,6 @@ class LibraryLogic(RouteNav):
         if self.cfg("library_location", "spatial_library") == "castle":
             raise StopLibrary("at Clover Castle the seat changes after Leave, so the macro can't walk back by "
                               "itself - start it again from your spot.")
-        self._read_gold()
         self.target = self.pick_target(after=prev if rotating else None)
         self.sessions_on_move = 0
         self._study_name = None
@@ -1234,9 +1214,6 @@ class LibraryLogic(RouteNav):
                         f"tier {V.tier_of(r['text']).upper()}" if V.tier_of(r["text"]) else
                         "Nevermind" if V.is_nevermind(r["text"]) else "other")
                 self.app.log(f"   button: '{r['text']}' -> {what}")
-        elif st == V.WORLD:
-            gold = self._read_gold(vp)
-            self.app.log(f"Gold on the HUD: {gold:,}" if gold is not None else "Gold on the HUD: not read")
 
     def test_open_dialogue(self):
         if not self._test_begin():

@@ -4,7 +4,7 @@ WHAT'S NEW IN V7
 Library (rewritten for the new Clover Training)
 - Stand by the chair and press F6: it walks to the wisp, picks Clover Training, reads the price, picks your move,
   clicks the clovers and uses "Study again" until the move is maxed - then the next move
-- T1 / T2, Focus or Rotate, training order, and "keep gold" (stops before going below it)
+- T1 / T2, Focus or Rotate and training order; it stops when the game says "Not enough gold"
 - Works at any window size
 - No more hotbar gold check, button pictures or Full Auto Setup
 - New Setup page: How to use, Route, Training, Moves, Advanced

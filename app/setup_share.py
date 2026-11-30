@@ -7,7 +7,7 @@ import zipfile
 FORMAT = 1
 
 LIBRARY_KEYS = ("library_moves", "library_tier", "library_mode", "library_rotate_every", "library_policy",
-                "library_gold_reserve", "library_max_session_gold", "library_location", "library_return_route",
+                "library_max_session_gold", "library_location", "library_return_route",
                 "library_ctrl1_after_leave", "hide_chat_in_minigame", "clover_colors", "clover_tolerances",
                 "sound_when_done")
 # Older (format 1) Library setups: accepted on import and turned into library_moves.
