@@ -19,6 +19,7 @@ Every macro
 - Snap Roblox: Roblox on the left, the macro on the right
 - New V7 look: dark theme, header with live status, Start / Stop always at the bottom
 - Picking a box or spot works on every monitor
+- Less flicker on some PCs while the macros read the screen (cursor / game window flashing)
 - Choosing your own sound works again (the file picker stays in front and tells you if something goes wrong)
 
 PREREQUISITES & SYSTEM REQUIREMENTS

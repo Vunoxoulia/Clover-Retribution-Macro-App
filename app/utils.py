@@ -753,11 +753,123 @@ class _SmallTextReader:
 
 CAPTURE = {"mode": "screen", "black_streak": 0, "next_probe": 0.0}
 CAPTURE_BLACK_LIMIT = 3
+# While on the backup (PrintWindow), the normal copy is quietly re-tried this often. A re-try is just one normal
+# screenshot (no redraw, no flicker), so it can be frequent: the sooner it works again, the sooner the backup's
+# redraws stop.
 CAPTURE_PROBE_EVERY = 10.0
+
+
+def disable_captureblt(modules=None):
+    """mss copies the screen with SRCCOPY | CAPTUREBLT. CAPTUREBLT makes Windows hide and redraw the mouse
+    cursor and layered (see-through) windows for every copy, which shows as flicker on some PCs when
+    screenshots are taken many times a second. With desktop composition (Windows 8 and later) the copy is the
+    same picture without it - see-through windows are still in it. The flag sits in mss.windows (older mss) or
+    mss.windows.gdi (mss 10+) and is read on every grab, so each module that has it is set to 0.
+    Returns how many modules were changed (0 off Windows or with an mss that has no such flag)."""
+    if modules is None:
+        if not IS_WINDOWS:
+            return 0
+        import importlib
+        modules = []
+        for name in ("mss.windows.gdi", "mss.windows"):
+            try:
+                modules.append(importlib.import_module(name))
+            except Exception:
+                pass
+    changed = 0
+    for m in modules:
+        if getattr(m, "CAPTUREBLT", None):
+            try:
+                m.CAPTUREBLT = 0
+                changed += 1
+            except Exception:
+                pass
+    return changed
+
+
+CAPTUREBLT_OFF = disable_captureblt()
 
 
 def _not_blank(img):
     return img is not None and img.size > 0 and int(img[::7, ::7, :3].max()) > 0
+
+
+def _blank(width, height):
+    """A black BGRA picture (what a screenshot of nothing looks like)."""
+    out = np.zeros((max(1, int(height)), max(1, int(width)), 4), np.uint8)
+    out[:, :, 3] = 255
+    return out
+
+
+def capture_route(state, now):
+    """Which copy to try first: 'window' (the backup, PrintWindow) or 'screen' (the normal copy).
+    On the backup, the normal copy is re-tried once every CAPTURE_PROBE_EVERY seconds."""
+    if state["mode"] == "window":
+        if now < state["next_probe"]:
+            return "window"
+        state["next_probe"] = now + CAPTURE_PROBE_EVERY
+    return "screen"
+
+
+def capture_outcome(state, screen_ok, backup_ok, now):
+    """After a normal copy: (which picture to use - 'screen' or 'window', a message or None).
+    A message comes only when the mode changes, so a PC that stays on the backup isn't spammed."""
+    if screen_ok:
+        state["black_streak"] = 0
+        if state["mode"] == "window":
+            state["mode"] = "screen"
+            return "screen", "Screenshots: the normal screen copy works again - using it."
+        return "screen", None
+    if backup_ok:
+        # One black frame (alt-tab, UAC, display change) isn't enough to switch for good.
+        state["black_streak"] += 1
+        if state["mode"] != "window" and state["black_streak"] >= CAPTURE_BLACK_LIMIT:
+            state["mode"] = "window"
+            state["next_probe"] = now + CAPTURE_PROBE_EVERY
+            return "window", ("Screenshots: the normal screen copy keeps coming back black - using the backup "
+                              "(Windows draws the Roblox window), retrying the normal one every "
+                              f"{CAPTURE_PROBE_EVERY:g} s.")
+        return "window", None
+    return "screen", None
+
+
+def virtual_screen():
+    """(left, top, right, bottom) of all monitors together - left/top are negative when a monitor sits left of /
+    above the main one. None if Windows can't tell."""
+    if not IS_WINDOWS:
+        return None
+    try:
+        gm = ctypes.windll.user32.GetSystemMetrics
+        l, t, w, h = gm(76), gm(77), gm(78), gm(79)
+        return (l, t, l + w, t + h) if w > 0 and h > 0 else None
+    except Exception:
+        return None
+
+
+def clamp_region(l, t, r, b, bounds):
+    """The part of (l, t, r, b) inside bounds, or None when nothing of it is on screen."""
+    if bounds is None:
+        return l, t, r, b
+    cl, ct, cr, cb = max(l, bounds[0]), max(t, bounds[1]), min(r, bounds[2]), min(b, bounds[3])
+    return (cl, ct, cr, cb) if cr > cl and cb > ct else None
+
+
+def region_unobscured(hwnd, region, top_at=None):
+    """Whether the window `hwnd` is what's on screen over the whole region (centre and four inset corners), so a
+    normal screenshot shows it. Anything on top - another window or the macro's own badge / boxes, which are in
+    a screenshot too - means no."""
+    if not hwnd or not region:
+        return False
+    top_at = top_at or (lambda x, y: _top_window_at(x, y)[0])
+    l, t, r, b = (int(v) for v in region)
+    if r - l < 2 or b - t < 2:
+        return False
+    ix, iy = max(1, (r - l) // 10), max(1, (b - t) // 10)
+    for x, y in (((l + r) // 2, (t + b) // 2), (l + ix, t + iy), (r - ix, t + iy), (l + ix, b - iy),
+                 (r - ix, b - iy)):
+        if top_at(x, y) != hwnd:
+            return False
+    return True
 
 
 class _BitmapInfo(ctypes.Structure):
@@ -896,37 +1008,40 @@ class SpatialUtils:
             g = self._thread_local.grabber = _ThreadGrabber()
         return g.sct
 
-    def _grab(self, monitor):
+    def _grab(self, monitor, bounds="auto"):
+        """BGRA picture of `monitor` (screen coordinates, may be negative on a left / upper monitor): the normal
+        screen copy first, the backup (Windows draws the Roblox window) only when the normal one is black.
+        An empty area (minimized window) gives a black picture and isn't counted as a black screenshot."""
         l, t = int(monitor["left"]), int(monitor["top"])
-        r, b = l + int(monitor["width"]), t + int(monitor["height"])
+        w, h = int(monitor["width"]), int(monitor["height"])
+        if w <= 0 or h <= 0:
+            return _blank(w, h)
+        r, b = l + w, t + h
+        inside = clamp_region(l, t, r, b, virtual_screen() if bounds == "auto" else bounds)
+        if inside is None:
+            return _blank(w, h)
+        if inside != (l, t, r, b):
+            # Partly off every monitor: copy the visible part, the rest stays black - same size as asked.
+            cl, ct, cr, cb = inside
+            part = self._grab({"left": cl, "top": ct, "width": cr - cl, "height": cb - ct}, bounds=None)
+            out = _blank(w, h)
+            out[ct - t:cb - t, cl - l:cr - l] = part[:cb - ct, :cr - cl]
+            return out
         now = time.time()
-        if CAPTURE["mode"] == "window":
-            if now < CAPTURE["next_probe"]:
-                img = window_region(l, t, r, b)
-                if _not_blank(img):
-                    return img
-            else:
-                CAPTURE["next_probe"] = now + CAPTURE_PROBE_EVERY
+        if capture_route(CAPTURE, now) == "window":
+            img = window_region(l, t, r, b)
+            if _not_blank(img):
+                return img
         try:
-            img, err = np.array(self.sct.grab(monitor)), None
+            img, err = np.array(self.sct.grab({"left": l, "top": t, "width": w, "height": h})), None
         except Exception as e:
             img, err = None, e
-        if _not_blank(img):
-            CAPTURE["black_streak"] = 0
-            if CAPTURE["mode"] == "window":
-                CAPTURE["mode"] = "screen"
-                print("Screenshots: the normal screen copy works again - using it.")
-            return img
-        alt = window_region(l, t, r, b)
-        if _not_blank(alt):
-            # One black frame (alt-tab, UAC, display change) isn't enough to switch for good.
-            CAPTURE["black_streak"] += 1
-            if CAPTURE["mode"] != "window" and CAPTURE["black_streak"] >= CAPTURE_BLACK_LIMIT:
-                CAPTURE["mode"] = "window"
-                CAPTURE["next_probe"] = now + CAPTURE_PROBE_EVERY
-                print("Screenshots: the normal screen copy keeps coming back black - using the backup "
-                      "(Windows draws the Roblox window), retrying the normal one every "
-                      f"{CAPTURE_PROBE_EVERY:g} s.")
+        screen_ok = _not_blank(img)
+        alt = None if screen_ok else window_region(l, t, r, b)
+        use, msg = capture_outcome(CAPTURE, screen_ok, _not_blank(alt), now)
+        if msg:
+            print(msg)
+        if use == "window":
             return alt
         if img is None:
             if alt is not None:

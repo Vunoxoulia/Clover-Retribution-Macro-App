@@ -235,7 +235,16 @@ class EventWatcher:
         return bool(self.cfg.get("window_chat"))
 
     def _snap(self, w, region):
-        img = grab_window(w.getHandle()) if hasattr(w, "getHandle") else None
+        """The chat area of one Roblox window. A normal screenshot when that window is what's on screen there;
+        Windows' redraw of the window (PrintWindow) only when something covers it or the screenshot is black -
+        the redraw makes the game flash white / black on some graphics cards."""
+        from utils import region_unobscured, _not_blank
+        hwnd = w.getHandle() if hasattr(w, "getHandle") else 0
+        if hwnd and region_unobscured(hwnd, region):
+            img = self.utils.capture_screen(region)
+            if _not_blank(img):
+                return img
+        img = grab_window(hwnd) if hwnd else None
         if img is not None:
             x1, y1, x2, y2 = (region[0] - w.left, region[1] - w.top, region[2] - w.left, region[3] - w.top)
             crop = img[max(0, y1):max(0, y2), max(0, x1):max(0, x2)]
