@@ -27,6 +27,10 @@ CLOVER_GLIDE = 0.04      # s to slide to the clover
 CLOVER_HOVER_MAX = 0.25  # s of 1 px relative nudges at most, waiting for the cursor to turn into a hand
 CLOVER_HOLD = 0.045      # s the button stays down
 CLOVER_RECLICK = 0.4     # s before the same spot is clicked again
+# Dialogue and results buttons: the same hover-then-click, slower (nothing is racing a timer there).
+BUTTON_GLIDE = 0.12
+BUTTON_HOVER_MAX = 0.6
+BUTTON_HOLD = 0.06
 TIERS = ("t1", "t2")
 MODES = ("focus", "rotate")
 POLICIES = ("list_order", "lowest_level")
@@ -74,6 +78,7 @@ class LibraryLogic(RouteNav):
         self._study_name = None
         self._results_unread = 0
         self._skip_note = 0.0
+        self._picked = None
 
     # ------------------------------------------------------------------------------------------------------
     # small helpers
@@ -150,11 +155,12 @@ class LibraryLogic(RouteNav):
         vp = vp or self.vp()
         RobloxInputDriver.move_to(*vp.pt(*G.PARK))
 
-    def _click(self, x, y, settle=0.08):
-        with RobloxInputDriver._lock:
-            RobloxInputDriver.glide_to(int(x), int(y), 0.12)
-            time.sleep(settle)
-            ok = RobloxInputDriver.click_at(int(x), int(y), duration=0.03, guard=True)
+    def _click(self, x, y):
+        """A dialogue / results button: the same click as the clovers (slide in, nudge until Roblox shows the
+        hand, press in place) - just slower, since a missed button costs more than a missed clover."""
+        if not self._arrow:
+            self._learn_arrow(self.vp())
+        ok, _ = self._hover_click(x, y, glide=BUTTON_GLIDE, hover_max=BUTTON_HOVER_MAX, hold=BUTTON_HOLD)
         if not ok:
             raise StepFailed("click skipped - Roblox wasn't the window in front")
         return True
@@ -545,6 +551,7 @@ class LibraryLogic(RouteNav):
                     self.app.log(f"Library stopped: '{state.lower()}' failed 3 times in a row.")
                     break
                 self._sleep(2 ** (n - 1))
+                self.app.log("Backup: looking at the screen to see where we are...")
                 state = "START"
                 continue
             if nxt == "DONE":
@@ -571,8 +578,7 @@ class LibraryLogic(RouteNav):
             return "RESULTS"
         if st == V.DIALOGUE:
             return "RESET_DIALOGUE"
-        if st != V.WORLD:
-            raise StepFailed(f"can't tell what's on screen ({st.lower()})")
+        # Anything else: just follow the path (walk to the wisp). The checks along the way catch problems.
         if self._read_gold() is not None:
             self.app.log(f"Gold on hand: {self.gold_est:,}")
         if self.moves():
@@ -639,29 +645,45 @@ class LibraryLogic(RouteNav):
             return "TIER"
         return "OPEN"
 
-    # --- OPEN_DIALOGUE ------------------------------------------------------------------------------------------
+    # --- TALK TO THE WISP ----------------------------------------------------------------------------------------
+    # The main path is a fixed order: walk -> E -> tier button -> move. Each step does its thing and then makes ONE
+    # check for what should come next (with time to show up). Only when that check fails twice does the macro
+    # look at the whole screen to work out where it is (START = the backup).
+    def _check(self, what, ok, timeout, poll=0.15):
+        """Wait up to `timeout` for ok() - the one check after a step."""
+        end = time.perf_counter() + timeout
+        while self.alive():
+            try:
+                if ok():
+                    return True
+            except StepFailed:
+                raise
+            except Exception:
+                pass
+            if time.perf_counter() >= end:
+                break
+            time.sleep(poll)
+        self.app.log(f"   check: {what} - not yet")
+        return False
+
+    def _dialogue_up(self):
+        return self.screen_state()[0] == V.DIALOGUE
+
     def _st_open(self):
-        for _ in range(3):
-            st = self._wait_state(lambda s: s != V.TRANSITION, 2.5)
-            if st == V.DIALOGUE:
-                self._open_retried = False
-                return "TIER"
-            if st in (V.STUDY, V.RESULTS):
-                return st
-            if not self.alive():
-                return "START"
+        if self._dialogue_up():               # it opened right at the end of the walk
+            self._open_retried = False
+            return "TIER"
+        for attempt in range(3):
             self._tap("e")
-            st = self._wait_state(lambda s: s == V.DIALOGUE, 0.9)
-            if st == V.DIALOGUE:
+            if self._check("the dialogue opened", self._dialogue_up, 2.0):
                 self._open_retried = False
                 return "TIER"
-            self._sleep(0.3)
         if not self._open_retried:
             self._open_retried = True
             self.app.log("The dialogue didn't open - walking the route again.")
             return "MOVE"
         self._open_retried = False
-        raise StopLibrary("couldn't talk to the wisp / librarian - check that the route ends right next to it.")
+        raise StepFailed("couldn't talk to the wisp / librarian - check that the route ends right next to it")
 
     def _st_reset_dialogue(self):
         rows = self.stable_rows(2.5) or self._rows_back(self.vp(), tries=6)
@@ -713,9 +735,18 @@ class LibraryLogic(RouteNav):
                 raise StopLibrary("this NPC has no Clover Training option ("
                                   + " | ".join(r["text"][:30] for r in rows) + ")")
             raise StepFailed(f"couldn't find the {want.upper()} button")
-        self.app.log(f"Clicking: {row['text']}")
-        self._click(row["x"], row["y"])
-        return "PRICE"
+        vp = self.vp()
+
+        def moved_on():
+            # The wisp answers (Skip), or the price / move list shows: the tier buttons are gone.
+            now = self.option_rows(vp)
+            return bool(now) and not any(V.tier_of(r["text"]) for r in now)
+        for attempt in range(2):
+            self.app.log(f"Clicking: {row['text']}" + (" (again)" if attempt else ""))
+            self._click(row["x"], row["y"])
+            if self._check("the tier button worked", moved_on, 2.5):
+                return "PRICE"
+        raise StepFailed(f"clicked {want.upper()} twice but the dialogue didn't move on")
 
     # --- PRICE + SPELL ----------------------------------------------------------------------------------------
     def _st_price(self):
@@ -761,6 +792,7 @@ class LibraryLogic(RouteNav):
                 self.app.log(f"Picking {row['text']}")
                 self._study_name = V.parse_spell_row(row["text"])[0]
                 self._click(row["x"], row["y"])
+                self._picked = row
                 return "CONFIRM"
             if not seen:
                 self._leave_dialogue(vp)
@@ -776,8 +808,12 @@ class LibraryLogic(RouteNav):
 
     # --- CONFIRM ----------------------------------------------------------------------------------------------
     def _st_confirm(self):
-        end = time.perf_counter() + 7.0
-        while self.alive() and time.perf_counter() < end:
+        """Check after picking the move: the minigame starts. If the move's button is still there after a
+        moment, the click didn't land - click it once more."""
+        picked, self._picked = getattr(self, "_picked", None), None
+        reclicked = False
+        start = time.perf_counter()
+        while self.alive() and time.perf_counter() - start < 7.0:
             st, img, vp = self.screen_state()
             if st in (V.STUDY, V.RESULTS):
                 return st
@@ -786,6 +822,13 @@ class LibraryLogic(RouteNav):
                 if "enoughgold" in V.norm(body):
                     self._leave_dialogue(vp)
                     raise StopLibrary("not enough gold to start a study.")
+                if picked and not reclicked and time.perf_counter() - start > 2.0:
+                    still = next((r for r in self.option_rows(vp)
+                                  if V.same_move(picked["text"], r["text"])), None)
+                    if still:
+                        reclicked = True
+                        self.app.log("   check: the minigame didn't start - clicking the move again")
+                        self._click(still["x"], still["y"])
             self._sleep(0.3)
         raise StepFailed("the minigame didn't start after picking the move")
 
@@ -818,22 +861,26 @@ class LibraryLogic(RouteNav):
         self._arrow = cursor_shape()
 
     def _click_clover(self, x, y):
+        return self._hover_click(x, y, glide=CLOVER_GLIDE, hover_max=CLOVER_HOVER_MAX, hold=CLOVER_HOLD)
+
+    def _hover_click(self, x, y, glide, hover_max, hold):
         """Slide to (x, y), then nudge the mouse 1 px back and forth with RELATIVE moves until Roblox shows the
         pointing hand (it registered the hover), then click right there without moving again.
         Returns (clicked, hand_seen)."""
         from utils import cursor_shape
+        x, y = int(x), int(y)
         with RobloxInputDriver._lock:
             try:
                 sx, sy = RobloxInputDriver._mouse.position
             except Exception:
                 sx, sy = x, y
-            steps = 3
+            steps = 3 if glide < 0.08 else 6
             for k in range(1, steps + 1):
                 RobloxInputDriver.move_to(int(sx + (x - sx) * k / steps), int(sy + (y - sy) * k / steps))
-                time.sleep(CLOVER_GLIDE / steps)
+                time.sleep(glide / steps)
             arrow = getattr(self, "_arrow", 0)
             hand = False
-            end = time.perf_counter() + CLOVER_HOVER_MAX
+            end = time.perf_counter() + hover_max
             n = 0
             while time.perf_counter() < end:
                 RobloxInputDriver.nudge(1 if n % 2 == 0 else -1, 0)
@@ -845,10 +892,10 @@ class LibraryLogic(RouteNav):
                     break
                 if not arrow and n >= 4:      # can't read the cursor: a few nudges, then click anyway
                     break
-            if n % 2:                         # end on the clover's own spot
+            if n % 2:                         # end on the target's own spot
                 RobloxInputDriver.nudge(-1, 0)
             time.sleep(0.012)
-            return RobloxInputDriver.press_here(duration=CLOVER_HOLD, guard=True), hand
+            return RobloxInputDriver.press_here(duration=hold, guard=True), hand
 
     def play_minigame(self, vp):
         cell, near = max(8, vp.px(16)), vp.px(30)
