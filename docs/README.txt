@@ -16,7 +16,7 @@ Every macro
 - How to use card at the top of every macro (Library, Mining, Fishing, Skill): numbered steps, each with the
   button to click (or the key to press) right there - and pictures for the Library (Sync result, where to stand)
 - Saved spots (pop ups, fishing, mining, Skill hotbar and areas) follow the Roblox window if you move or resize it
-- Snap workspace: Roblox on the left, the macro on the right
+- Snap Roblox: Roblox on the left, the macro on the right
 - New V7 look: dark theme, header with live status, Start / Stop always at the bottom
 - Picking a box or spot works on every monitor
 - Choosing your own sound works again (the file picker stays in front and tells you if something goes wrong)
@@ -39,7 +39,7 @@ DISPLAY SETTINGS:
 - Resolution: any - the macros follow the Roblox window's size and position (1920x1080 tested most).
 - Windows Scaling: 100% is recommended.
 - Game Mode: Windowed or Borderless Windowed mode is required for screen capture.
-- Tip: Snap workspace puts Roblox on the left and the macro on the right, so nothing covers the game.
+- Tip: Snap Roblox puts Roblox on the left and the macro on the right, so nothing covers the game.
 
 INSTALLING PYTHON:
 1. Download Python: Go to https://www.python.org/downloads/

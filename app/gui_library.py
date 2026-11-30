@@ -52,8 +52,8 @@ class LibraryPages:
         here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tutorial")
         builtin = self.logic._builtin_dir() or ""
         steps = [
-            ("Click Snap workspace (optional)", "Roblox goes left, this window right - nothing covers the game.",
-             [("button", "⇆ Snap workspace", HOWTO_GREY, self.snap_workspace)]),
+            ("Click Snap Roblox (optional)", "Roblox goes left, this window right - nothing covers the game.",
+             [("button", "⇆ Snap Roblox", HOWTO_GREY, self.snap_workspace)]),
             (f"Go to the wisp and press {sync_key}", "Stand next to the wisp. It opens it, reads your moves and "
                                                      "closes it. No gold is spent.",
              [("button", f"Sync from wisp ({sync_key})", HOWTO_GREEN, self.test_find_moves),

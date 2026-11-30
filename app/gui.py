@@ -947,7 +947,7 @@ class StartCheck:
                 self.root.update_idletasks()
                 msg = utils.snap_workspace(me, roblox)
         except Exception as e:
-            msg = f"Snap workspace didn't work: {e}"
+            msg = f"Snap Roblox didn't work: {e}"
         self.log(msg)
 
     def _start_with_check(self):
@@ -1134,7 +1134,6 @@ class SpatialGUI(StartCheck, LibraryPages, RoutePages, PopupPages):
         if self._fitted_width < self._wanted_width:
             self.root.after_idle(lambda: self.tabview.set_collapsed(True))
         self.tabview.add_grouped(self.tabs_to_show, NAV_GROUPS)
-        self.tabview.footer_button("⇆  Snap workspace", self.snap_workspace, pady=(0, 4))
         if self.on_back:
             self.tabview.footer_button("←  Back to Menu", self.go_back)
         from logic_events import WATCHER
@@ -1468,7 +1467,7 @@ class SpatialGUI(StartCheck, LibraryPages, RoutePages, PopupPages):
         self.bar_start_btn = ctk.CTkButton(bar, text="", width=130, height=34, corner_radius=8, font=(FONT, 13, "bold"),
                                            command=self.toggle_macro)
         self.bar_start_btn.pack(side="left", padx=(12, 6), pady=8)
-        ctk.CTkButton(bar, text="⇆ Snap", width=74, height=34, corner_radius=8, font=(FONT, 12, "bold"),
+        ctk.CTkButton(bar, text="⇆ Snap Roblox", width=118, height=34, corner_radius=8, font=(FONT, 12, "bold"),
                       fg_color="#34463d", hover_color="#2a3a33", command=self.snap_workspace).pack(side="left", pady=8)
         self.bar_metrics = ctk.CTkLabel(bar, text="", font=(FONT, 12), text_color="#cfc6ab", anchor="e")
         self.bar_metrics.pack(side="right", padx=12)

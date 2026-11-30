@@ -13,7 +13,7 @@ Every macro
 - How to use card at the top of every macro (Library, Mining, Fishing, Skill): numbered steps, each with the
   button to click (or the key to press) right there - and pictures for the Library (Sync result, where to stand)
 - Saved spots (pop ups, fishing, mining, Skill hotbar and areas) follow the Roblox window if you move or resize it
-- Snap workspace: Roblox on the left, the macro on the right
+- Snap Roblox: Roblox on the left, the macro on the right
 - New V7 look: dark theme, header with live status, Start / Stop always at the bottom
 - Picking a box or spot works on every monitor
 - Choosing your own sound works again (the file picker stays in front and tells you if something goes wrong)

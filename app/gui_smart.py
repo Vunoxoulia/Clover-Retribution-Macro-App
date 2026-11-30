@@ -134,7 +134,7 @@ class SmartMacroGUI(StartCheck):
         NAV_ICONS.setdefault("Target", "◎")
         self.nav.add_grouped(["Rotation", "Target", "Skill Combo", "Logs", "Items", "Timers", "Events", "Pop Up", "Settings",
                               "General"], {**NAV_GROUPS, "Settings": "Options", "Target": "Setup"})
-        self.nav.footer_button("⇆  Snap workspace", self.snap_workspace, pady=(0, 4))
+        self.nav.footer_button("⇆  Snap Roblox", self.snap_workspace, pady=(0, 4))
         if self.on_back:
             self.nav.footer_button("←  Back to Menu", self.go_back)
         self._setup_lines = {}
@@ -385,8 +385,8 @@ class SmartMacroGUI(StartCheck):
         from ui_style import how_to_card, HOWTO_GREY, HOWTO_GREEN, HOWTO_START
         start = str(self.cfg.get("hotkey") or "f6").upper()
         how_to_card(p, self.settings, "skill_howto_open", [
-            ("Click Snap workspace (optional)", "Roblox goes left, this window right - nothing covers the game.",
-             [("button", "⇆ Snap workspace", HOWTO_GREY, self.snap_workspace)]),
+            ("Click Snap Roblox (optional)", "Roblox goes left, this window right - nothing covers the game.",
+             [("button", "⇆ Snap Roblox", HOWTO_GREY, self.snap_workspace)]),
             ("Find your hotbar", "Finds your skill hotbar in Roblox. Not right? Use Hotbar region and drag a box "
                                  "around your skill slots.",
              [("button", "Auto find hotbar", HOWTO_GREEN, self.auto_tune),

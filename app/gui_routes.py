@@ -26,8 +26,8 @@ class RoutePages:
         key = self._keys()
         rec, test, start = key("record", "f9"), key("test_movement", "f2"), key("start", "f6")
         how_to_card(holder, self.settings, "mining_howto_open", [
-            ("Click Snap workspace (optional)", "Roblox goes left, this window right - nothing covers the game.",
-             [("button", "⇆ Snap workspace", HOWTO_GREY, self.snap_workspace)]),
+            ("Click Snap Roblox (optional)", "Roblox goes left, this window right - nothing covers the game.",
+             [("button", "⇆ Snap Roblox", HOWTO_GREY, self.snap_workspace)]),
             ("Record your route", "Or pick a ready route in Route below and skip this.",
              [("button", "New", HOWTO_GREY, self._new_route),
               ("note", "Give it a name, then go to Roblox and stand at your start spot."),
@@ -437,8 +437,8 @@ class RoutePages:
         key = self._keys()
         start = key("start", "f6")
         how_to_card(holder, self.settings, "fishing_howto_open", [
-            ("Click Snap workspace (optional)", "Roblox goes left, this window right - nothing covers the game.",
-             [("button", "⇆ Snap workspace", HOWTO_GREY, self.snap_workspace)]),
+            ("Click Snap Roblox (optional)", "Roblox goes left, this window right - nothing covers the game.",
+             [("button", "⇆ Snap Roblox", HOWTO_GREY, self.snap_workspace)]),
             ("Pick the click spot", "Click where it should click to cast and reel (on the water).",
              [("button", "Pick click position", HOWTO_GREEN, lambda: self.pick_point("fishing_click_pos"))]),
             ("Box the fishing bar", "Cast once by hand. While the minigame shows, drag a box around the bar.",

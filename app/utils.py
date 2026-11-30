@@ -664,7 +664,7 @@ def snap_workspace(macro_hwnd, roblox_hwnd=0):
     the macro window right next to it on the right. Only the one Roblox window is touched (other Roblox
     windows, e.g. for the Event Notifier, stay where they are). Returns a short message for the log."""
     if not IS_WINDOWS:
-        return "Snap workspace only works on Windows."
+        return "Snap Roblox only works on Windows."
     from ctypes import wintypes
     import client_space as CS
     u = ctypes.windll.user32
