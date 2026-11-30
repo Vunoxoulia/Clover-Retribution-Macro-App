@@ -224,9 +224,10 @@ class LibraryLogic(RouteNav):
             time.sleep(0.15)
         return rows
 
-    def _skip_reply(self, vp, timeout=3.0):
+    def _skip_reply(self, vp, timeout=4.0):
         """Right after a click in the dialogue the NPC types its reply with a "Skip" button: click Skip
-        until the next buttons (the move list) are showing."""
+        until the next buttons (the move list) are showing. Only a move row counts as "the list is here" - a
+        "Nevermind." can still be the old tier menu's (it shows once the menu was scrolled down to T2)."""
         end = time.perf_counter() + timeout
         clicked = 0
         while self.alive() and time.perf_counter() < end:
@@ -237,7 +238,7 @@ class LibraryLogic(RouteNav):
                 clicked += 1
                 time.sleep(0.3)
                 continue
-            if any(V.parse_spell_row(r["text"]) or V.is_nevermind(r["text"]) for r in rows):
+            if any(V.parse_spell_row(r["text"]) for r in rows):
                 break
             time.sleep(0.15)
         if clicked:
@@ -396,7 +397,8 @@ class LibraryLogic(RouteNav):
                     lst.append({"name": name, "enabled": True, "level": lv, "pct": pct,
                                 "maxed": False, "last_seen": now})
                 else:
-                    e.update(name=name, level=lv, pct=pct, maxed=False, last_seen=now)
+                    # Keep the saved name: a later misread ('Mana Shcath') must not replace a good one.
+                    e.update(level=lv, pct=pct, maxed=False, last_seen=now)
         self.app.settings.mutate(fn)
         self._refresh_gui()
 
