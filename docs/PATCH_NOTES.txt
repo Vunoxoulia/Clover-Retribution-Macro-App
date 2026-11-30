@@ -1,5 +1,5 @@
-WHAT'S NEW IN V7.1.1
-====================
+WHAT'S NEW IN V7.2
+==================
 
 Library
 - The minigame no longer stops after a few seconds on some window sizes: it now keeps clicking until
