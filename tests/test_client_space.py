@@ -77,5 +77,59 @@ class ClientSpaceTests(unittest.TestCase):
             os.remove(path)
 
 
+class TemplateSizeTests(unittest.TestCase):
+    """A saved picture is looked for both resized to the window and as saved (some Roblox windows keep a fixed
+    size when the game window shrinks)."""
+
+    def setUp(self):
+        import types
+        import numpy as np
+        import cv2
+        import logic_base
+        self.np, self.cv2 = np, cv2
+        cls = next(c for c in vars(logic_base).values()
+                   if isinstance(c, type) and hasattr(c, "_match_on_roblox") and hasattr(c, "_fit_template"))
+        self.lg = cls.__new__(cls)
+        self.lg.app = types.SimpleNamespace(settings=types.SimpleNamespace(
+            settings={}, get=lambda k, d=None: d))
+        rng = np.random.default_rng(3)
+        self.tpl = (rng.random((40, 120)) * 255).astype(np.uint8)
+        self.patch = unittest.mock.patch("utils.roblox_window_at", return_value=1)
+        self.patch.start()
+
+    def tearDown(self):
+        self.patch.stop()
+
+    def scene(self, picture):
+        frame = self.np.zeros((400, 600), self.np.uint8)
+        h, w = picture.shape
+        frame[100:100 + h, 200:200 + w] = picture
+        return frame
+
+    def test_fixed_size_popup_found_after_window_shrank(self):
+        smaller = self.cv2.resize(self.tpl, None, fx=0.6, fy=0.6, interpolation=self.cv2.INTER_AREA)
+        hit = self.lg._match_on_roblox(self.scene(self.tpl), [smaller, self.tpl], (0, 0), threshold=0.8)
+        self.assertIsNotNone(hit)
+        self.assertEqual((hit[0], hit[1]), (260, 120))              # the full-size copy matched
+
+    def test_shrinking_popup_found_through_the_resized_copy(self):
+        smaller = self.cv2.resize(self.tpl, None, fx=0.6, fy=0.6, interpolation=self.cv2.INTER_AREA)
+        hit = self.lg._match_on_roblox(self.scene(smaller), [smaller, self.tpl], (0, 0), threshold=0.8)
+        self.assertIsNotNone(hit)
+        self.assertGreater(hit[2], 0.95)
+
+    def test_single_picture_still_works(self):
+        self.assertIsNotNone(self.lg._match_on_roblox(self.scene(self.tpl), self.tpl, (0, 0), threshold=0.8))
+
+    def test_fit_template_lists_both_sizes(self):
+        with unittest.mock.patch.object(CS, "template_scale", return_value=0.6):
+            got = self.lg._fit_template(self.tpl, "x.png")
+        self.assertEqual([g.shape for g in got], [(24, 72), (40, 120)])
+        with unittest.mock.patch.object(CS, "template_scale", return_value=1.0):
+            self.assertEqual(len(self.lg._fit_template(self.tpl, "x.png")), 1)
+
+
+import unittest.mock  # noqa: E402
+
 if __name__ == "__main__":
     unittest.main()

@@ -339,9 +339,12 @@ class BaseLogic:
         return self.app.settings.settings.setdefault("_template_clients", {})
 
     def _fit_template(self, tpl, path):
-        """A saved picture resized to Roblox's current size (it was saved at another window size)."""
+        """The saved picture to look for, as a list: resized to Roblox's current size when the window changed
+        size since it was saved, and as saved. Some Roblox windows grow and shrink with the game, others keep a
+        fixed size (a narrow / snapped window keeps several at full size), so both are tried."""
         import client_space as CS
-        return CS.scaled(tpl, CS.template_scale(self._template_store(), path))
+        fitted = CS.scaled(tpl, CS.template_scale(self._template_store(), path))
+        return [fitted] if fitted is tpl else [fitted, tpl]
 
     def _load_ok_template(self):
         tpl = getattr(self, "_ok_template", None)
@@ -386,9 +389,9 @@ class BaseLogic:
         sx, sy = search[0], search[1]
         frame = cv2.cvtColor(self.utils.capture_screen_bgr(search), cv2.COLOR_BGR2GRAY)
 
-        tpl = self._load_ok_template()
-        if tpl is not None and tpl.shape[0] <= frame.shape[0] and tpl.shape[1] <= frame.shape[1]:
-            return self._match_on_roblox(frame, tpl, (sx, sy))
+        tpls = self._load_ok_template()
+        if tpls and any(t.shape[0] <= frame.shape[0] and t.shape[1] <= frame.shape[1] for t in tpls):
+            return self._match_on_roblox(frame, tpls, (sx, sy))
 
         if not any(self.app.settings.get("regions", {}).get("ok_scan_area") or [0]):
             search = self._ok_button_box(self.OK_SEARCH_PAD) or search
@@ -586,6 +589,10 @@ class BaseLogic:
         return [m["left"], m["top"], m["left"] + m["width"], m["top"] + m["height"]]
 
     def _match_on_roblox(self, frame, tpl, origin, threshold=None):
+        """Best hit of a picture (or a list of sizes of it - _fit_template) on a Roblox window: (x, y, score)."""
+        if isinstance(tpl, (list, tuple)):
+            hits = [h for h in (self._match_on_roblox(frame, t, origin, threshold) for t in tpl) if h]
+            return max(hits, key=lambda h: h[2]) if hits else None
         if tpl is None or tpl.shape[0] > frame.shape[0] or tpl.shape[1] > frame.shape[1]:
             return None
         if threshold is None:
@@ -637,8 +644,8 @@ class BaseLogic:
             return
         hit = self.find_popup(pp)
         if not hit:
-            area, tpl = self.popup_area(pp), self._popup_tpl(pp)
-            if area and tpl is not None and (area[2] - area[0] < tpl.shape[1] or area[3] - area[1] < tpl.shape[0]):
+            area, tpls = self.popup_area(pp), self._popup_tpl(pp)
+            if area and tpls and all(area[2] - area[0] < t.shape[1] or area[3] - area[1] < t.shape[0] for t in tpls):
                 self.app.log(f"Pop up '{pp['name']}': its scan area is smaller than its picture - set a bigger area.")
             else:
                 self.app.log(f"Pop up '{pp['name']}': NOT " + ("in its scan area" if area else "on screen")

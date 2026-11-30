@@ -78,6 +78,7 @@ class LibraryLogic(RouteNav):
         self._results_unread = 0
         self._skip_note = 0.0
         self._picked = None
+        self._arrow_tried = False
 
     # ------------------------------------------------------------------------------------------------------
     # small helpers
@@ -159,7 +160,8 @@ class LibraryLogic(RouteNav):
         hand, press in place) - just slower, since a missed button costs more than a missed clover."""
         if not self.alive():
             raise StepFailed("stopped")                  # F6 wins: never click after Stop
-        if not self._arrow:
+        if not self._arrow and not self._arrow_tried:
+            self._arrow_tried = True          # once per run: on a PC where the cursor can't be read, don't keep trying
             self._learn_arrow(self.vp())
         ok, _ = self._hover_click(x, y, glide=BUTTON_GLIDE, hover_max=BUTTON_HOVER_MAX, hold=BUTTON_HOLD)
         if ok is None:
@@ -908,7 +910,7 @@ class LibraryLogic(RouteNav):
         counts = {"red": 0, "gold": 0, "silver": 0}
         seen_at, recent = {}, []
         last_xy = vp.lpt(0.5, 0.5)
-        gone, skipped = 0, 0
+        gone, skipped, empty = 0, 0, 0
         start = time.perf_counter()
         last_log = start
         self.studying.set()
@@ -936,7 +938,9 @@ class LibraryLogic(RouteNav):
                 else:
                     gone = 0
                 frac = V.timer_fraction(img, vp)
-                if el > 3.0 and frac is not None and frac <= 0.004:
+                # "Timer empty" twice in a row: one unreadable frame (something over the panel) mustn't end it.
+                empty = empty + 1 if (el > 3.0 and frac is not None and frac <= 0.004) else 0
+                if empty >= 2:
                     break
                 if el > STUDY_SECONDS + 3.0:
                     self.app.log("Minigame ran past 48 s - pressing Close the book.")
