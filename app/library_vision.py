@@ -283,8 +283,9 @@ def find_clovers(frame, vp, stride=2):
     px1, py1, px2, py2 = vp.lrect(G.STUDY_PANEL)
     py1, py2 = max(0, (py1 - y1) // stride), max(0, (py2 - y1) // stride)
     px1, px2 = px1 // stride, px2 // stride
-    scale2 = vp.s ** 2
-    lo, hi = 60 * scale2, 1200 * scale2
+    # Clovers are drawn at a fixed size (about the same in a 1920 and a snapped 1104 window), so the upper size
+    # limit must not shrink with the window - it did, and solid gold clovers came out "too big" and were skipped.
+    lo, hi = 60 * min(1.0, vp.s) ** 2, 1400
     kernel = np.ones((3, 3), np.uint8)
     out = []
     for kind, mask in clover_masks(sub).items():

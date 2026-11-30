@@ -833,9 +833,13 @@ class LibraryLogic(RouteNav):
         img, vp = self.grab()
         st = V.classify(img, vp)
         if st != V.STUDY:
+            # Right after Study again / picking the move the screen may be between the two for a moment.
+            st = self._wait_state(lambda s: s in (V.STUDY, V.RESULTS), 2.5)
             if st == V.RESULTS:
                 return "RESULTS"
-            raise StepFailed("not in the minigame")
+            if st != V.STUDY:
+                raise StepFailed("not in the minigame")
+            img, vp = self.grab()
         title = self._text(vp, G.STUDY_TITLE_ROI)
         if title and len(V.norm(title)) >= 3:
             if self._study_name and not V.same_move(self._study_name, title):
@@ -1019,10 +1023,11 @@ class LibraryLogic(RouteNav):
         self.handle_ok_popup(fast=True)
         self._park(vp)
         time.sleep(0.15)
-        # The results window keeps its size and sits centred: read it relative to its own title.
+        # The results window keeps its size and sits centred: read it relative to its own title (rv). The game
+        # view (vp) stays as it is - it's what the minigame check after Study again needs.
         img, _ = self.grab()
-        vp = V.results_view(img, vp)
-        left_text, left_xy, leave_xy = self._results_buttons(vp)
+        rv = V.results_view(img, vp)
+        left_text, left_xy, leave_xy = self._results_buttons(rv)
         kind = V.parse_results_button(left_text)
         if kind is None or leave_xy is None:
             self._results_unread += 1
@@ -1035,7 +1040,7 @@ class LibraryLogic(RouteNav):
                 return "AFTER_LEAVE"
             raise StepFailed(f"couldn't read the results buttons (read: '{left_text[:60]}')")
         self._results_unread = 0
-        info = V.parse_results_body(self._text(vp, G.MODAL_BODY_ROI))
+        info = V.parse_results_body(self._text(rv, G.MODAL_BODY_ROI))
         name = self._study_name or (self.target or {}).get("name") or "?"
         price = self.price if self.price is not None else (kind[1] or 0)
         self.record_session(name, price, info.get("xp", 0))
@@ -1092,23 +1097,23 @@ class LibraryLogic(RouteNav):
         if left_xy is None:
             raise StepFailed("couldn't find the Study again button")
         self.price = again_price
-        self._click(*left_xy)
-        if self._wait_new_study(vp):
-            return "STUDY"
-        self._click(*left_xy)
-        if self._wait_new_study(vp):
-            return "STUDY"
+        # On the path: Study again -> the minigame. The only check: did the results window go away? If it's still
+        # up after a moment the click didn't land - click once more. No full-screen detective work here, so no
+        # clovers are lost at the start of the next study.
+        for attempt in range(2):
+            self._click(*left_xy)
+            if self._results_gone(vp):
+                return "STUDY"
+            self.app.log("   check: the results are still showing - clicking Study again once more")
         raise StepFailed("Study again didn't start a new study")
 
-    def _wait_new_study(self, vp, timeout=1.5):
+    def _results_gone(self, vp, timeout=2.0):
         end = time.perf_counter() + timeout
         while self.alive() and time.perf_counter() < end:
             img = self.utils.capture_screen_bgr(vp.rect)
-            if img is not None and V.classify(img, vp) == V.STUDY:
-                frac = V.timer_fraction(img, vp)
-                if frac is None or frac > 0.8:
-                    return True
-            time.sleep(0.1)
+            if img is not None and not V.study_finished(img, vp):
+                return True
+            time.sleep(0.08)
         return False
 
     # --- AFTER LEAVE ------------------------------------------------------------------------------------------

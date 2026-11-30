@@ -37,6 +37,7 @@ EXPECT = {
     "study_badge_live": (V.STUDY, [(1244, 372)], (0.5, 0.6)),
     # Snapped (narrow) Roblox window, 1104x750: "Close the book" at full size, panel pushed down by the bars.
     "study_snapped_live": (V.STUDY, [(630, 580), (876, 585)], (0.85, 0.95)),
+    "study_snapped2_live": (V.STUDY, [(361, 349), (807, 510)], (0.85, 0.97)),
     "results_snapped_live": (V.RESULTS, [], None),
     "results_village_0141": (V.RESULTS, [], None),
     "results_castle_0429": (V.RESULTS, [], None),
