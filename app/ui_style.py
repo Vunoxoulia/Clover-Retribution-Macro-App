@@ -367,6 +367,17 @@ def save_while_typing(widget, save, delay=120):
     widget.bind("<<Paste>>", lambda e: widget.after(50, later), add="+")
 
 
+# The pop-up switch: pop ups are always clicked while a macro runs; this only adds clicking when none runs.
+IDLE_POPUPS_NAME = "Click pop ups when NO macro is running"
+IDLE_POPUPS_NOTE = "While a macro runs, pop ups are always clicked - this switch is only for when nothing is running."
+
+
+def idle_popups_note(parent):
+    lbl = ctk.CTkLabel(parent, text=IDLE_POPUPS_NOTE, font=(FONT, 11), text_color=TEXT_DIM, wraplength=420,
+                       justify="center")
+    return lbl
+
+
 def big_toggle(parent, command):
     return ctk.CTkButton(parent, text="", height=40, corner_radius=8, font=(FONT, 13, "bold"),
                          border_width=1, border_color="#34463d", command=command)

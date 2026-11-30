@@ -1202,8 +1202,10 @@ class SpatialGUI(StartCheck, LibraryPages, RoutePages, PopupPages):
         if not self._no_ok_events:
             self.always_ok_btn = big_toggle(tab, self.toggle_always_ok)
             self._ok_toggles = [self.always_ok_btn]
-            style_toggle(self.always_ok_btn, False, "Always Click Pop Ups")
-            self.always_ok_btn.pack(pady=4, fill="x", padx=40)
+            from ui_style import IDLE_POPUPS_NAME, idle_popups_note
+            style_toggle(self.always_ok_btn, False, IDLE_POPUPS_NAME)
+            self.always_ok_btn.pack(pady=(4, 0), fill="x", padx=40)
+            idle_popups_note(tab).pack(pady=(0, 2))
             ok_hint = ctk.CTkLabel(tab, text="Set up pop ups (OK and others) on the Pop Up page", font=(FONT, 12),
                                    text_color="#cfc6ab", cursor="hand2")
             ok_hint.pack(pady=(0, 2))

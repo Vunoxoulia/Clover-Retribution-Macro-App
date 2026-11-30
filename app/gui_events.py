@@ -788,5 +788,5 @@ class EventsOnlyLogic(BaseLogic):
 
     def main_loop(self):
         self.app.log("Nothing to start here: use Event alerts on the Events page "
-                     "and Always Click OK on the Pop Up page.")
+                     "and 'Click pop ups when NO macro is running' on the Pop Up page.")
         self.running = False

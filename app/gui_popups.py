@@ -8,7 +8,7 @@ from logic_mining import MiningLogic
 from logic_fishing import FishingLogic
 import keyboard
 from theme import c
-from ui_style import dialog_keys, FONT, big_toggle, style_toggle, save_while_typing, sound_picker, fast_scroll_frame, seconds_combo, help_box
+from ui_style import dialog_keys, FONT, big_toggle, style_toggle, save_while_typing, sound_picker, fast_scroll_frame, seconds_combo, help_box, IDLE_POPUPS_NAME
 import os
 import links
 import time
@@ -35,14 +35,16 @@ class PopupPages:
         t = ctk.CTkLabel(tab, text="Pop Up Detection", font=(FONT, 18, "bold"), text_color="#1c8f52")
         t.pack(pady=(12, 8))
         help_box(tab, "Shared by every macro, so you only set it up once. Every pop up in the list is clicked while "
-                      "a macro runs. Always Click Pop Ups also clicks them when no macro is running.", t)
+                      "a macro runs. The switch below also clicks them when no macro is running.", t)
+        from ui_style import IDLE_POPUPS_NAME, idle_popups_note
         if not hasattr(self, "_always_ok_on"):
             self._always_ok_on = False
         self._ok_toggles = getattr(self, "_ok_toggles", [])
         ok_toggle = big_toggle(tab, self.toggle_always_ok)
-        ok_toggle.pack(pady=(0, 8), fill="x", padx=20)
+        ok_toggle.pack(pady=(0, 2), fill="x", padx=20)
+        idle_popups_note(tab).pack(pady=(0, 8))
         self._ok_toggles.append(ok_toggle)
-        style_toggle(ok_toggle, self._always_ok_on, "Always Click Pop Ups")
+        style_toggle(ok_toggle, self._always_ok_on, IDLE_POPUPS_NAME)
         if not hasattr(self, "always_ok_btn"):
             self.always_ok_btn = ok_toggle
         btn_kw = dict(height=28, font=(FONT, 12), fg_color="#1c8f52", hover_color="#16743f")
@@ -419,7 +421,7 @@ class PopupPages:
     def toggle_always_ok(self):
         self._always_ok_on = not self._always_ok_on
         for b in getattr(self, "_ok_toggles", [self.always_ok_btn]):
-            style_toggle(b, self._always_ok_on, "Always Click Pop Ups")
+            style_toggle(b, self._always_ok_on, IDLE_POPUPS_NAME)
         if self._always_ok_on:
             self.logic.start_global_ok_scanner()
         else:
