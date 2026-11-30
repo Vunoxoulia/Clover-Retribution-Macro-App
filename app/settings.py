@@ -46,7 +46,6 @@ LIBRARY_DEFAULTS = {
     "library_tier": "t1",
     "library_mode": "focus",
     "library_rotate_every": 1,
-    "library_policy": "list_order",
     "library_max_session_gold": 1000,
     "library_location": "spatial_library",
     "library_return_route": "",
@@ -90,7 +89,7 @@ def _migrate_2(s):
             continue
         seen.add(name.lower())
         on = bool(flags[i]) if i < len(flags) else True
-        moves.append({"name": name, "enabled": on, "level": None, "pct": None, "maxed": False, "last_seen": None})
+        moves.append({"name": name, "enabled": on, "maxed": False, "last_seen": None})
         try:
             gold = int(stats[i] or 0) if i < len(stats) else 0
         except (TypeError, ValueError):

@@ -7,7 +7,6 @@ import threading
 
 TIER_LABELS = {"t1": "T1 - Clover Training", "t2": "T2 - 15,000 Gold"}
 MODE_LABELS = {"focus": "Focus (until max)", "rotate": "Rotate"}
-POLICY_LABELS = {"list_order": "List order", "lowest_level": "Lowest level first"}
 LOCATION_LABELS = {"spatial_library": "Spatial Library", "castle": "Clover Castle"}
 
 
@@ -139,13 +138,6 @@ class LibraryPages:
         every.pack(side="right")
         self._show_every()
 
-        ctk.CTkLabel(grid, text="Order", font=(FONT, 12, "bold"), anchor="w").grid(row=2, column=0, sticky="w", pady=3)
-        pol = ctk.CTkOptionMenu(grid, values=list(POLICY_LABELS.values()), width=170, height=26,
-                                command=lambda v: self.settings.set("library_policy",
-                                                                    _key_of(POLICY_LABELS, v) or "list_order"))
-        pol.set(POLICY_LABELS.get(self.settings.get("library_policy"), POLICY_LABELS["list_order"]))
-        pol.grid(row=2, column=1, sticky="w", padx=(8, 0), pady=3)
-
     def _moves_card(self, holder):
         moves, head, _ = self._card(holder, "Moves")
         self._moves_title = head.winfo_children()[0]
@@ -265,10 +257,6 @@ class LibraryPages:
             elif m.get("maxed"):
                 ctk.CTkButton(row, text="MAXED", width=64, height=22, font=(FONT, 11, "bold"), fg_color="#1c8f52",
                               hover_color="#b83a2f", command=lambda i=i: self._edit_move(i, maxed=False)).pack(side="right", padx=4)
-            else:
-                lv, pct = m.get("level"), m.get("pct")
-                txt = f"Lv {lv} · {pct}%" if lv is not None else "Lv ?"
-                ctk.CTkLabel(row, text=txt, font=(FONT, 12), text_color="#e6b84f", width=80).pack(side="right", padx=4)
             st = stats.get(m.get("name")) or {}
             if st.get("studies"):
                 ctk.CTkLabel(row, text=f"{st['studies']} runs · {int(st.get('gold', 0)):,}g", font=(FONT, 11),

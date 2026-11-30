@@ -6,7 +6,7 @@ import zipfile
 
 FORMAT = 1
 
-LIBRARY_KEYS = ("library_moves", "library_tier", "library_mode", "library_rotate_every", "library_policy",
+LIBRARY_KEYS = ("library_moves", "library_tier", "library_mode", "library_rotate_every",
                 "library_max_session_gold", "library_location", "library_return_route",
                 "library_ctrl1_after_leave", "hide_chat_in_minigame", "clover_colors", "clover_tolerances",
                 "sound_when_done")

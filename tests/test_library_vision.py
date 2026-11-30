@@ -210,13 +210,24 @@ class TextTests(unittest.TestCase):
         self.assertIsNone(V.parse_money("500005"))
         self.assertIsNone(V.parse_money(""))
 
-    def test_spell_rows(self):
-        self.assertEqual(V.parse_spell_row("Spatial Rapture (Lv 8, 74%)"), ("Spatial Rapture", 8, 74))
-        self.assertEqual(V.parse_spell_row("Rift Snatch (Lv 0, 2%)"), ("Rift Snatch", 0, 2))
-        self.assertEqual(V.parse_spell_row("Mana Bullet (Lv O, 2%)"), ("Mana Bullet", 0, 2))
-        self.assertEqual(V.parse_spell_row("Mana Wisp (Lv 0, 0%"), ("Mana Wisp", 0, 0))
-        self.assertIsNone(V.parse_spell_row("Nevermind."))
-        self.assertIsNone(V.parse_spell_row("I'd like to research. [Clover Training]"))
+    def test_move_rows_by_name_only(self):
+        self.assertEqual(V.move_name("Spatial Rapture (Lv 8, 74%)"), "Spatial Rapture")
+        self.assertEqual(V.move_name("Paint Magic: Stormwash (Lv 0, 6%)"), "Paint Magic: Stormwash")
+        # whatever the brackets say - misread, cut off or missing - the name still counts
+        self.assertEqual(V.move_name("Paint Magic: Triptych (Ly O. 6%"), "Paint Magic: Triptych")
+        self.assertEqual(V.move_name("Ossuary Hymn (Lv"), "Ossuary Hymn")
+        self.assertEqual(V.move_name("Mana Wisp"), "Mana Wisp")
+        for other in ("Nevermind.", "Skip", "Leave", "I'd like to research. [Clover Training]",
+                      "I need the harder books. [Clover Training T2]", "New opportunities. [Class Reset]", "", "(Lv",
+                      "[Personal Ba", "[Leave]"):
+            self.assertIsNone(V.move_name(other), other)
+
+    def test_list_open(self):
+        self.assertTrue(V.list_open(["Mana Starfall (Lv 0, 2%)", "Nevermind."]))
+        self.assertFalse(V.list_open(["New opportunities. [Class Reset]", "I'd like to research. [Clover Training]",
+                                      "Nevermind."]))                     # the tier menu has a Nevermind too
+        self.assertFalse(V.list_open(["Nevermind."]))
+        self.assertFalse(V.list_open([]))
 
     def test_wrapped_rows(self):
         lines = [([[0, 0], [100, 0], [100, 16], [0, 16]], "Rift Snatch (Lv 0,", 0.9),
@@ -226,7 +237,7 @@ class TextTests(unittest.TestCase):
                  ([[0, 150], [90, 150], [90, 170], [0, 170]], "Nevermind.", 0.9)]
         rows = V.group_lines(lines)
         self.assertEqual([r[0] for r in rows], ["Rift Snatch (Lv 0, 2%)", "Spatial Rapture (Lv 8, 74%)", "Nevermind."])
-        self.assertEqual(V.parse_spell_row(rows[1][0]), ("Spatial Rapture", 8, 74))
+        self.assertEqual(V.move_name(rows[1][0]), "Spatial Rapture")
 
     def test_results_button(self):
         self.assertEqual(V.parse_results_button("Study again (250 Gold)"), ("again", 250))
@@ -244,17 +255,14 @@ class TextTests(unittest.TestCase):
         self.assertEqual(info["score"], 80)
         self.assertEqual(info["missed"], 5)
         self.assertEqual(info["xp"], 34)
-        self.assertEqual(info["level"], 8)
-        self.assertEqual(info["progress"], (691, 880))
+        self.assertNotIn("level", info)                                       # levels are never read
         info = V.parse_results_body("Score 104 / 100 Best streak 42 Taken 49 Missed 1 Clover XP +13 (2.9% of a level) "
                                     "Spatial Library bonus +11% Tired eyes: past 10 sessions today, studying gives "
                                     "half. Lv 0 to Lv 1 70 / 450")
         self.assertEqual(info["score"], 104)
         self.assertTrue(info["tired"])
-        self.assertEqual(info["progress"], (70, 450))
         info = V.parse_results_body("Score 100 / 100 Clover XP +12 Clover level up! Now Lv 9 Clover level Lv 9 (max)")
-        self.assertEqual(info["level_up"], 9)
-        self.assertEqual(info["max_level"], 9)
+        self.assertEqual(set(info), {"score", "xp"})
 
     def test_same_move(self):
         self.assertTrue(V.same_move("Rapture", "Spatial Rapture"))

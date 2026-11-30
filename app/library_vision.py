@@ -37,20 +37,6 @@ def _near(px, bgr, tol):
     return np.all(np.abs(px.astype(np.int16) - np.array(bgr, np.int16)) <= tol, axis=-1)
 
 
-def hp_present(frame, vp):
-    x, y = vp.lpt(*G.HP_PROBE)
-    p = _patch(frame, x, y, max(2, vp.px(3))).astype(np.int16)
-    b, g, r = p[..., 0], p[..., 1], p[..., 2]
-    return bool(((r > 170) & (g < 110) & (b < 130)).mean() > 0.5)
-
-
-def mana_present(frame, vp):
-    x, y = vp.lpt(*G.MANA_PROBE)
-    p = _patch(frame, x, y, max(2, vp.px(3))).astype(np.int16)
-    b, g, r = p[..., 0], p[..., 1], p[..., 2]
-    return bool(((b > 170) & (r < 110)).mean() > 0.5)
-
-
 def is_loading(frame):
     h, w = frame.shape[:2]
     step = max(8, min(h, w) // 25)
@@ -225,12 +211,11 @@ def classify(frame, vp):
         return STUDY
     if letterbox(frame, vp):
         return RESULTS if results_modal(frame, vp) else STUDY
-    hp = hp_present(frame, vp)
-    if not hp and dialogue_box(frame, vp):
+    # No HUD / health-bar check: the dialogue is the only other screen on the path, and the macro confirms it
+    # by reading the buttons (LibraryLogic.screen_state). This colour check is only a quick first guess.
+    if dialogue_box(frame, vp):
         return DIALOGUE
-    if hp or mana_present(frame, vp):
-        return WORLD
-    return TRANSITION
+    return WORLD
 
 
 def timer_fraction(frame, vp):
@@ -412,23 +397,27 @@ def parse_price(text):
     return None
 
 
-_SPELL_TAIL = re.compile(r"^\s*l[vu]\s*([0-9oOlI|]{1,3})\s*[,.]\s*([0-9oOlI|]{1,3})\s*%?\s*\)?\s*$", re.IGNORECASE)
-_DIGITS = str.maketrans("oOlI|", "00111")
+# Buttons that aren't moves: the tier / class menu, Skip, Nevermind, Leave, the banker.
+_CONTROL_WORDS = ("nevermind", "skip", "leave", "classreset", "newopportunities", "personal")
 
 
-def parse_spell_row(text):
-    """'Spatial Rapture (Lv 8, 74%)' -> ('Spatial Rapture', 8, 74). None for any other row."""
+def move_name(text):
+    """The move a dialogue button names, or None for any other button.
+    'Paint Magic: Stormwash (Lv 0, 6%)' -> 'Paint Magic: Stormwash'. Only the name is used: whatever is in the
+    brackets (level, %) is never read - a maxed move simply isn't in the list any more."""
     t = re.sub(r"\s+", " ", text or "").strip()
-    i = t.rfind("(")
-    if i < 0:
+    n = norm(t)
+    if not n or is_skip(t) or is_nevermind(t) or tier_of(t) or any(k in n for k in _CONTROL_WORDS):
         return None
-    m = _SPELL_TAIL.match(t[i + 1:])
-    if not m:
-        return None
-    name = t[:i].strip(" .,")
-    if len(norm(name)) < 3:
-        return None
-    return name, int(m.group(1).translate(_DIGITS)), int(m.group(2).translate(_DIGITS))
+    name = t.split("(")[0].strip(" .,:;-|[]")
+    return name if len(re.sub(r"[^A-Za-z]", "", name)) >= 3 else None
+
+
+def list_open(texts):
+    """The move list is showing: some button names a move and no tier button is left (the tier menu can show
+    "Nevermind." too, so that alone doesn't count)."""
+    texts = list(texts or [])
+    return any(move_name(t) for t in texts) and not any(tier_of(t) for t in texts)
 
 
 def same_move(a, b):
@@ -464,23 +453,16 @@ def parse_results_button(text):
 def parse_results_body(text):
     t = re.sub(r"\s+", " ", text or "")
     out = {}
+    """Score / clicks / XP of a finished study - for the log and the stats only. Levels are never read."""
     for key, pat in (("score", r"score\s*(\d+)\s*/\s*100"), ("streak", r"best\s*streak\s*(\d+)"),
                      ("taken", r"taken\s*(\d+)"), ("missed", r"missed\s*(\d+)"),
-                     ("xp", r"clover\s*xp\s*\+\s*(\d+)"), ("level_up", r"now\s*lv\s*(\d+)"),
-                     ("max_level", r"lv\s*(\d+)\s*\(\s*max")):
+                     ("xp", r"clover\s*xp\s*\+\s*(\d+)")):
         m = re.search(pat, t, re.IGNORECASE)
         if m:
             out[key] = int(m.group(1))
     # "Tired eyes: past 10 sessions today, studying gives half."
     if "tiredeyes" in norm(t) or "giveshalf" in norm(t):
         out["tired"] = True
-    m = re.search(r"lv\s*(\d+)\s*to\s*lv\s*(\d+)", t, re.IGNORECASE)
-    if m:
-        out["level"] = int(m.group(1))
-    # The level bar's "have / need" (e.g. 691 / 880) - not the score's "80 / 100".
-    for m in re.finditer(r"(score\s*)?(\d+)\s*/\s*(\d+)", t, re.IGNORECASE):
-        if m.group(1) is None and int(m.group(3)) > 0:
-            out["progress"] = (int(m.group(2)), int(m.group(3)))
     return out
 
 

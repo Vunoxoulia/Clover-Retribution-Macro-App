@@ -33,7 +33,6 @@ BUTTON_HOVER_MAX = 0.6
 BUTTON_HOLD = 0.06
 TIERS = ("t1", "t2")
 MODES = ("focus", "rotate")
-POLICIES = ("list_order", "lowest_level")
 LOCATIONS = ("spatial_library", "castle")
 
 
@@ -131,8 +130,21 @@ class LibraryLogic(RouteNav):
         return self.utils.capture_screen_bgr(vp.rect), vp
 
     def screen_state(self):
+        """The minigame and its results are known by their fixed texts ('Close the book', 'Study finished').
+        Anything else is the world or the dialogue - and the dialogue is told by reading its buttons (no health
+        bar / colour guess: when the HUD goes away on the path, the dialogue is what comes first)."""
         img, vp = self.grab()
-        return V.classify(img, vp), img, vp
+        st = V.classify(img, vp)
+        if st in (V.WORLD, V.DIALOGUE, V.TRANSITION):
+            st = V.DIALOGUE if self._dialogue_texts(vp) else V.WORLD
+        return st, img, vp
+
+    def _dialogue_texts(self, vp):
+        """The words on the dialogue's buttons (empty = no dialogue). Read where the buttons are, mouse untouched."""
+        try:
+            return [t for t, *_ in V.group_lines(self._ocr(vp, G.OPTIONS_COL)) if len(V.norm(t)) >= 3]
+        except Exception:
+            return []
 
     def _wait_state(self, ok, timeout, poll=0.1):
         end = time.perf_counter() + timeout
@@ -243,7 +255,7 @@ class LibraryLogic(RouteNav):
                 clicked += 1
                 time.sleep(0.3)
                 continue
-            if any(V.parse_spell_row(r["text"]) for r in rows):
+            if V.list_open(r["text"] for r in rows):
                 break
             time.sleep(0.15)
         if clicked:
@@ -301,9 +313,10 @@ class LibraryLogic(RouteNav):
 
     def scan_list(self, vp, want=None):
         """Scroll to the top, then one wheel notch at a time down to "Nevermind.".
-        Returns (row of the wanted spell or None, [(name, lv, pct)])."""
+        Returns (row of the wanted move or None, [names seen], whether the list was read down to Nevermind).
+        Only names are read - never levels."""
         self._scroll_to_top(vp)
-        seen, last_key = [], None
+        seen, last_key, complete = [], None, False
         for _ in range(40):
             if not self.alive():
                 break
@@ -312,21 +325,24 @@ class LibraryLogic(RouteNav):
                 self._rows_back(vp)
                 break
             for r in rows:
-                p = V.parse_spell_row(r["text"])
-                if not p:
+                name = V.move_name(r["text"])
+                if not name:
                     continue
-                if not any(V.norm(s[0]) == V.norm(p[0]) for s in seen):
-                    seen.append(p)
-                if want and want(p[0]):
-                    return r, seen
+                if not any(V.same_move(s, name) for s in seen):
+                    seen.append(name)
+                if want and want(name):
+                    r["name"] = name
+                    return r, seen, False
             if any(V.is_nevermind(r["text"]) for r in rows):
+                complete = True
                 break
             key = tuple(V.norm(r["text"]) for r in rows)
             if key == last_key:
+                complete = True          # the bottom: scrolling no longer changes anything
                 break
             last_key = key
             self._scroll(vp, -1)
-        return None, seen
+        return None, seen, complete
 
     def _leave_dialogue(self, vp=None):
         """Click "Nevermind." (scrolling down to it) and wait until the dialogue is gone."""
@@ -375,9 +391,6 @@ class LibraryLogic(RouteNav):
         cands = self.candidates()
         if not cands:
             return None
-        if self.cfg("library_policy", "list_order") == "lowest_level":
-            lvl = lambda m: (m.get("level") if m.get("level") is not None else 99, m.get("pct") or 0)
-            return min(cands, key=lvl)
         if after is not None:
             order = self.moves()
             try:
@@ -396,14 +409,14 @@ class LibraryLogic(RouteNav):
 
         def fn(st):
             lst = st.setdefault("library_moves", [])
-            for name, lv, pct in rows:
+            for name in rows:
                 e = self._find_move(lst, name)
                 if e is None:
-                    lst.append({"name": name, "enabled": True, "level": lv, "pct": pct,
+                    lst.append({"name": name, "enabled": True,
                                 "maxed": False, "last_seen": now})
                 else:
                     # Keep the saved name: a later misread ('Mana Shcath') must not replace a good one.
-                    e.update(level=lv, pct=pct, maxed=False, last_seen=now)
+                    e.update(maxed=False, last_seen=now)
         self.app.settings.mutate(fn)
         self._refresh_gui()
 
@@ -527,7 +540,7 @@ class LibraryLogic(RouteNav):
         me = self._run_id
         self._alive_fn = lambda: self.running and self._run_id == me
         self._reset_run()
-        state, fails = "START", {}
+        state, fails = "BEGIN", {}
         while self.alive():
             step = getattr(self, "_st_" + state.lower())
             try:
@@ -560,29 +573,16 @@ class LibraryLogic(RouteNav):
                 fails.clear()
             state = nxt
 
-    # --- START ------------------------------------------------------------------------------------------------
-    def _st_start(self):
+    # --- BEGIN: the path, no screen check -----------------------------------------------------------------------
+    def _st_begin(self):
+        """F6 always starts the path: walk to the wisp. Nothing on screen is checked here - working out where
+        we are is only the backup (_st_start) after a step failed."""
         if not self.wait_for_roblox_focus():
             raise StopLibrary("Roblox isn't the window in front.")
-        st, img, vp = self.screen_state()
-        if st in (V.TRANSITION, V.LOADING):
-            st = self._wait_state(lambda s: s not in (V.TRANSITION, V.LOADING), 4.0)
-        if st == V.STUDY:
-            self.app.log("A study is already running - clicking clovers.")
-            return "STUDY"
-        if st == V.RESULTS:
-            return "RESULTS"
-        if st == V.DIALOGUE:
-            return "RESET_DIALOGUE"
-        if st != V.WORLD:
-            # Unclear (maybe a study that just started): never walk then - a paid study would be wasted.
-            st = self._wait_state(lambda s: s in (V.WORLD, V.STUDY, V.RESULTS, V.DIALOGUE), 4.0)
-            if st in (V.STUDY, V.RESULTS):
-                return st
-            if st == V.DIALOGUE:
-                return "RESET_DIALOGUE"
-            if st != V.WORLD:
-                raise StepFailed(f"can't tell what's on screen ({st.lower()}) - not walking")
+        return self._prepare_target() or "MOVE"
+
+    def _prepare_target(self):
+        """Pick the move to train and log it. Returns "DONE" when nothing is left, else None."""
         if self.moves():
             self.target = self.target if (self.target and not self.target.get("maxed")) else self.pick_target()
             if self.target is None:
@@ -593,7 +593,25 @@ class LibraryLogic(RouteNav):
                 self.app.log("Ignored moves (not trained): " + ", ".join(ignored))
         else:
             self.app.log("No moves saved yet - they'll be read from the wisp's list.")
-        return "MOVE"
+        return None
+
+    # --- START = the BACKUP: only after a step failed ----------------------------------------------------------
+    def _st_start(self):
+        """Where are we? Only used after a step failed: a running study / its results (their fixed texts),
+        an open dialogue (buttons read), otherwise follow the path again - walk to the wisp."""
+        if not self.wait_for_roblox_focus():
+            raise StopLibrary("Roblox isn't the window in front.")
+        st = self.screen_state()[0]
+        if st == V.LOADING:
+            st = self._wait_state(lambda s: s != V.LOADING, 4.0)
+        if st == V.STUDY:
+            self.app.log("A study is already running - clicking clovers.")
+            return "STUDY"
+        if st == V.RESULTS:
+            return "RESULTS"
+        if st == V.DIALOGUE:
+            return "RESET_DIALOGUE"
+        return self._prepare_target() or "MOVE"
 
     # --- MOVE -------------------------------------------------------------------------------------------------
     def _play_route(self, back=False):
@@ -696,7 +714,7 @@ class LibraryLogic(RouteNav):
             if st == V.WORLD:
                 return "OPEN"
             raise StepFailed("the dialogue shows no buttons")
-        if any(V.tier_of(r["text"]) for r in rows) and not any(V.parse_spell_row(r["text"]) for r in rows):
+        if any(V.tier_of(r["text"]) for r in rows) and not V.list_open(r["text"] for r in rows):
             return "TIER"
         self.app.log("A dialogue was already open - closing it to start clean.")
         if self._leave_dialogue():
@@ -727,7 +745,7 @@ class LibraryLogic(RouteNav):
         if any(V.is_personal_bank(r["text"]) for r in rows):
             self._leave_dialogue()
             raise StopLibrary("that's the Personal Banker, not the wisp / librarian - check the route.")
-        if any(V.parse_spell_row(r["text"]) for r in rows):
+        if V.list_open(r["text"] for r in rows):
             return "RESET_DIALOGUE"
         want = self._want_tier()
         row, rows = self._find_tier_row(rows, want, self.vp())
@@ -769,14 +787,14 @@ class LibraryLogic(RouteNav):
         self.price = price
         self.app.log(f"Price: {price:,} gold per study.")
         if not self.moves() or self.target is None:
-            _, seen = self.scan_list(vp)
+            _, seen, _ = self.scan_list(vp)
             if not seen:
                 self._leave_dialogue(vp)
                 raise StepFailed("couldn't read the move list")
             first = not self.moves()
             self.upsert_rows(seen)
             if first:
-                self.app.log(f"Read {len(seen)} moves from the wisp: " + ", ".join(s[0] for s in seen)
+                self.app.log(f"Read {len(seen)} moves from the wisp: " + ", ".join(seen)
                              + " - untick any you don't want in Setup -> Moves.")
             self.target = self.pick_target()
             if self.target is None:
@@ -784,18 +802,25 @@ class LibraryLogic(RouteNav):
                 return "DONE"
         while self.alive():
             name = self.target["name"]
-            row, seen = self.scan_list(vp, want=lambda n, name=name: V.same_move(name, n))
+            want = lambda n, name=name: V.same_move(name, n)
+            row, seen, complete = self.scan_list(vp, want=want)
+            if not row and complete:
+                # Not found in a full read of the list: read it once more before calling the move maxed -
+                # a misread row must never retire a move that's still there.
+                row, seen2, complete = self.scan_list(vp, want=want)
+                seen = seen + [s for s in seen2 if not any(V.same_move(s, x) for x in seen)]
             if seen:
                 self.upsert_rows(seen)
             if row:
                 self.app.log(f"Picking {row['text']}")
-                self._study_name = V.parse_spell_row(row["text"])[0]
+                self._study_name = row.get("name") or name
                 self._click(row["x"], row["y"])
                 self._picked = row
                 return "CONFIRM"
-            if not seen:
+            if not complete:
                 self._leave_dialogue(vp)
-                raise StepFailed("couldn't read the move list")
+                raise StepFailed(f"couldn't read the whole move list to find {name}")
+            # The game's rule: a maxed move disappears from the list. Gone after two full reads = maxed.
             self.app.log(f"{name} isn't in the list any more - it's maxed.")
             self.set_move(name, maxed=True)
             self.target = self.pick_target()
@@ -1068,17 +1093,6 @@ class LibraryLogic(RouteNav):
         if info.get("tired") and not getattr(self, "_tired_noted", False):
             self._tired_noted = True
             self.app.log("   Tired eyes: after 10 studies today the game gives only half the clover XP.")
-        update = {}
-        if "progress" in info and "level" in info:
-            have, need = info["progress"]
-            update.update(level=info["level"], pct=int(100 * have / need) if need else None)
-        if "level_up" in info:
-            update["level"] = info["level_up"]
-        if kind[0] == "maxed" or "max_level" in info:
-            update["maxed"] = True
-        if update:
-            self.set_move(name, **update)
-
         if kind[0] == "no_gold":
             self._click(*leave_xy)
             self._wait_state(lambda s: s == V.WORLD, 4.0)
@@ -1087,7 +1101,9 @@ class LibraryLogic(RouteNav):
                 play_sound("done")
             raise StopLibrary("the game says not enough gold.")
         if kind[0] == "maxed":
-            self.app.log(f"{name} reached its last clover level.")
+            # No Study again button: leave. Whether the move is done is decided by the list next time
+            # (a maxed move isn't in it any more) - never by reading a level.
+            self.app.log("No Study again button - leaving.")
             self._click(*leave_xy)
             return "AFTER_LEAVE"
         again_price = kind[1] if kind[1] is not None else self.price
@@ -1222,8 +1238,8 @@ class LibraryLogic(RouteNav):
             self.app.log("Test: couldn't take a picture of Roblox.")
             return
         st = V.classify(img, vp)
-        self.app.log(f"Screen: {st} | window {vp.W}x{vp.H} (UI scale {vp.s:.2f}) | HP bar "
-                     f"{'yes' if V.hp_present(img, vp) else 'no'} | 'Close the book' "
+        self.app.log(f"Screen: {st} | window {vp.W}x{vp.H} (UI scale {vp.s:.2f}) | dialogue buttons read: "
+                     f"{len(self._dialogue_texts(vp))} | 'Close the book' "
                      f"{V.anchor_score(img, vp, 'close_book'):.2f} | 'Study finished' "
                      f"{V.anchor_score(img, vp, 'study_finished'):.2f} (match needed 0.70) | black bars "
                      f"{'yes' if V.letterbox(img, vp) else 'no'}")
@@ -1237,8 +1253,8 @@ class LibraryLogic(RouteNav):
                          f"Leave {'found' if leave else 'NOT found'}")
         elif st == V.DIALOGUE:
             for r in self.option_rows(vp):
-                p = V.parse_spell_row(r["text"])
-                what = (f"move {p[0]} Lv {p[1]} {p[2]}%" if p else
+                name = V.move_name(r["text"])
+                what = (f"move {name}" if name else
                         f"tier {V.tier_of(r['text']).upper()}" if V.tier_of(r["text"]) else
                         "Nevermind" if V.is_nevermind(r["text"]) else "other")
                 self.app.log(f"   button: '{r['text']}' -> {what}")
@@ -1296,7 +1312,7 @@ class LibraryLogic(RouteNav):
                     say("The dialogue didn't open - stand next to the wisp / librarian (or use the Full test).")
                     return result
             rows = self.stable_rows(5.0) or self._rows_back(self.vp(), tries=12)
-            if any(V.parse_spell_row(r["text"]) for r in rows):
+            if V.list_open(r["text"] for r in rows):
                 vp = self.vp()
             else:
                 want = self._want_tier()
@@ -1314,13 +1330,13 @@ class LibraryLogic(RouteNav):
                 price = V.parse_price(text)
                 if price is not None:
                     say(f"{want.upper()} price here: {price:,} gold per study.")
-            _, seen = self.scan_list(vp)
+            _, seen, _ = self.scan_list(vp)
             self._leave_dialogue(vp)
             if not seen:
                 say("Couldn't read any move from the list.")
                 return result
             self.upsert_rows(seen)
-            say(f"Read {len(seen)} move(s): " + ", ".join(f"{n} (Lv {lv}, {p}%)" for n, lv, p in seen))
+            say(f"Read {len(seen)} move(s): " + ", ".join(seen))
             ignored = [m["name"] for m in self.moves() if not m.get("enabled")]
             say("Untick a move in Setup -> Moves to ignore it." if not ignored else
                 "Ignored (not trained): " + ", ".join(ignored))
