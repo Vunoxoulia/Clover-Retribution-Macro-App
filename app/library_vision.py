@@ -11,7 +11,7 @@ import numpy as np
 
 import geom as G
 
-# Pictures of text that never changes, cut from the player's own 1920x991 screen.
+# Pictures of text that never changes, cut from a 1920x991 Roblox screen.
 ANCHOR_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "library_anchors")
 ANCHORS = {
     # name: (file, client height it was cut at, search rect (nx1, ny1, nx2, ny2), match needed)
@@ -284,7 +284,7 @@ def find_clovers(frame, vp, stride=2):
     py1, py2 = max(0, (py1 - y1) // stride), max(0, (py2 - y1) // stride)
     px1, px2 = px1 // stride, px2 // stride
     # Clovers are drawn at a fixed size (about the same in a 1920 and a snapped 1104 window), so the upper size
-    # limit must not shrink with the window - it did, and solid gold clovers came out "too big" and were skipped.
+    # limit doesn't shrink with the window (solid gold clovers would come out "too big").
     lo, hi = 60 * min(1.0, vp.s) ** 2, 1400
     kernel = np.ones((3, 3), np.uint8)
     out = []
@@ -302,7 +302,7 @@ def find_clovers(frame, vp, stride=2):
     return out
 
 
-# --- anchors learned from the player's own screen -------------------------------------------------------------
+# --- anchors matched against saved pictures -----------------------------------------------------------------
 def match_anchor(frame_crop, template, height_ratio=1.0):
     """Best normalised correlation of a saved anchor picture inside a crop (grey). 0.0 when it can't fit."""
     if frame_crop is None or template is None or not frame_crop.size or not template.size:
@@ -450,7 +450,7 @@ def parse_results_button(text):
         return "maxed", None
     if "notenough" in n:
         return "no_gold", None
-    # Misreads seen: 'Studly a again (250 Gold)'. "again" alone (or stud... + gold) is enough.
+    # Text-reader slips like 'Studly a again (250 Gold)': "again" alone (or stud... + gold) is enough.
     if "again" in n or ("stud" in n and "gold" in n):
         inside = re.search(r"\(([^)]*)", text or "")
         digits = ""

@@ -31,7 +31,7 @@ EXPECT = {
     "study_two_clovers_0137": (V.STUDY, [], (0.0, 0.15)),
     "study_castle_0347": (V.STUDY, [(733, 797)], (0.85, 0.95)),
     "study_restart_0432": (V.STUDY, [], (0.9, 1.0)),
-    # From the player's own run (1920x991 client, the macro's status badge drawn in the top black bar,
+    # From a real run (1920x991 client, the macro's status badge drawn in the top black bar,
     # plus the debug boxes the macro draws): a silver and a red clover, then a red one.
     "study_badge_silver_live": (V.STUDY, [(737, 787), (1370, 690)], (0.85, 0.95)),
     "study_badge_live": (V.STUDY, [(1244, 372)], (0.5, 0.6)),
@@ -161,7 +161,7 @@ class GeometryTests(unittest.TestCase):
         self.assertEqual(vp.pt(*G.OPTIONS_CENTER)[0], 1280 + (1345 - 959))
 
     def test_narrow_window_scales_by_width(self):
-        # Snapped Roblox (1104x750): the buttons were seen at x 722-826 of a 1093 px wide screenshot.
+        # Snapped Roblox (1104x750): the buttons sit at x 722-826 of a 1093 px wide screenshot.
         vp = G.Viewport((0, 0, 1093, 753))
         self.assertAlmostEqual(vp.s, 1093 / 1918, places=3)
         x1, _, x2, _ = vp.arect(G.OPTIONS_COL)
@@ -195,7 +195,7 @@ class TextTests(unittest.TestCase):
         self.assertEqual(V.parse_price("[It drifts up to the highest shelf and back. Somehow you know it means "
                                        "15,000 Gold.]"), 15000)
         self.assertIsNone(V.parse_price("Hey! What'd you need?"))
-        # Read from the player's screen: the last 0 came out as the letter O.
+        # A real read: the last 0 came out as the letter O.
         self.assertEqual(V.parse_price("[You don't know how, but it somehow told you it'll cost 25O gold] [The"), 250)
         self.assertEqual(V.parse_price("it'll cost 2OO goId"), 200)
         self.assertEqual(V.parse_price("means 15,OOO Gold."), 15000)

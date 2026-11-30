@@ -369,7 +369,7 @@ class LibraryPages:
         return box
 
     def setup_library_options(self):
-        # Route back, Ctrl+1, gold limit and the sound live in Setup -> Advanced now.
+        # Route back, Ctrl+1, the gold limit and the sound are in Setup -> Advanced.
         group = self._options_page()
         self._minigame_extras(group("Minigame: chat"))
 

@@ -22,8 +22,8 @@ THEMES = {
                  "#f3ecd8": "#f4f6fb", "#e8dfc5": "#e3e8f2", "#cfc6ab": "#c9d1e0", "#a39d86": "#9aa5b8",
                  "#857f6c": "#7e8899"},
     },
-    # V7: neutral dark greys with a blue accent (the app's greens and browns are swapped for these).
-    "V7 Dark": {
+    # Neutral dark greys with a blue accent (the app's greens and browns are swapped for these).
+    "Dark": {
         "tint": (0.62, 0.70, 1.0),
         "swap": {"#1c8f52": "#3b82f6", "#16743f": "#2563eb", "#1f9d55": "#3b82f6", "#187a43": "#2563eb",
                  "#123326": "#1e293b", "#14432a": "#1e3a5f",
@@ -36,8 +36,8 @@ THEMES = {
                  "#7ee0a6": "#10b981", "#f08a7e": "#ef4444", "#d9483b": "#ef4444", "#b83a2f": "#dc2626"},
     },
 }
-DEFAULT = "V7 Dark"
-V7_MARKER = "theme_v7_default"     # file next to theme.txt: V7 Dark was switched on once for existing users
+DEFAULT = "Dark"
+V7_MARKER = "theme_v7_default"     # file next to theme.txt: Dark was switched on once for existing users
 
 CUSTOM_DEFAULT = {"primary": "#2f5fd0", "hover": "#244bab", "accent": "#e6b84f"}
 
@@ -102,7 +102,7 @@ def _file():
 
 
 def saved():
-    # V7 starts everyone on "V7 Dark" once; a theme picked after that is kept.
+    # Version 7 starts everyone on "Dark" once; a theme picked after that is kept.
     marker = os.path.join(os.path.dirname(_file()), V7_MARKER)
     if not os.path.exists(marker):
         try:
@@ -116,7 +116,7 @@ def saved():
     try:
         with open(_file(), encoding="utf-8") as f:
             name = f.read().strip()
-        return name if name in THEMES else DEFAULT
+        return name if name in THEMES else DEFAULT     # also turns a saved "V7 Dark" into Dark
     except OSError:
         return DEFAULT
 

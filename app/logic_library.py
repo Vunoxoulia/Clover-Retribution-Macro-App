@@ -612,8 +612,8 @@ class LibraryLogic(RouteNav):
         seg = route["segments"][0] if route["segments"] else route["return"]
         self.handle_ok_popup()
         self.app.log(f"Walking to the wisp (route '{label}')...")
-        # The route is played as recorded, E presses included: when you recorded it, the dialogue opened on one
-        # of those E presses and froze your character, so the rest of the walk did nothing. The same happens
+        # The route is played as recorded, E presses included: when it was recorded, the dialogue opened on one
+        # of those E presses and froze the character, so the rest of the walk did nothing. The same happens
         # here - the walk stops the moment the dialogue shows (otherwise it would walk on, past the wisp).
         opened = threading.Event()
         done = threading.Event()
