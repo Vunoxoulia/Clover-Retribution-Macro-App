@@ -132,8 +132,9 @@ def anchor_score(frame, vp, name):
     """How well a fixed text ('Close the book', 'Study finished') matches inside its search area (0..1)."""
     if frame is None:
         return 0.0
-    # The text's size follows the UI scale; in a narrow window that is the width's, so try both sizes.
-    heights = {int(vp.H), int(round(G.REF_H * vp.s))}
+    # The text's size: with the window height, with the UI scale (narrow windows), or not scaled at all
+    # ("Close the book" stays its full size in a snapped 1104x750 window). Try all three.
+    heights = {int(vp.H), int(round(G.REF_H * vp.s)), int(ANCHORS[name][1])}
     return max(_anchor_score_at(frame, vp, name, h) for h in heights)
 
 
@@ -184,18 +185,31 @@ def classify(frame, vp):
 
 
 def timer_fraction(frame, vp):
-    """How much of the 45 s study timer is left (1.0 = full, 0.0 = empty), None if not readable."""
-    y = vp.ly(G.TIMER_ROW_Y)
+    """How much of the 45 s study timer is left (1.0 = full, 0.0 = empty), None if not readable.
+    The bar's height on screen moves with the black bars (taller in a narrow window), so the row is searched
+    for around where it should be instead of read at one fixed height."""
     x1, x2 = vp.lx(G.TIMER_X[0]), vp.lx(G.TIMER_X[1])
     if x2 <= x1 + 10:
         return None
-    band = frame[max(0, y - 1):y + 2, x1:x2, :3].astype(np.int16)
+    y0 = vp.ly(G.TIMER_ROW_Y)
+    span = max(4, int(0.08 * vp.H))
+    band = frame[max(0, y0 - span):y0 + span, x1:x2, :3].astype(np.int16)
+    if band.size == 0:
+        return None
     b, g, r = band[..., 0], band[..., 1], band[..., 2]
-    fill = ((r > 100) & (r < 175) & (g > 85) & (g < 160) & (b > 30) & (b < 110) & (r - b > 25)).any(axis=0)
-    if not fill[:max(3, len(fill) // 100)].any():
-        return 0.0
-    idx = np.where(fill)[0]
-    return float(min(1.0, (idx[-1] + 1) / len(fill)))
+    fill = (r > 100) & (r < 175) & (g > 85) & (g < 160) & (b > 30) & (b < 110) & (r - b > 25)
+    track = (r < 70) & (g < 70) & (b < 70)
+    head = max(6, fill.shape[1] // 25)       # the bar may start a few px right of TIMER_X
+    # A bar row: filled from the left end, the rest is the dark empty track (gold text / trim isn't like that).
+    bar_like = ((fill | track).mean(axis=1) >= 0.85) & fill[:, :head].any(axis=1)
+    rows = np.where(bar_like)[0]
+    if not len(rows):
+        rows = np.where(fill[:, :head].any(axis=1) & (np.abs(np.arange(len(fill)) - (y0 - max(0, y0 - span))) <= 2))[0]
+        if not len(rows):
+            return 0.0
+    best = rows[np.argmax(fill[rows].sum(axis=1))]
+    idx = np.where(fill[best])[0]
+    return float(min(1.0, (idx[-1] + 1) / fill.shape[1]))
 
 
 # --- clovers ------------------------------------------------------------------------------------------------

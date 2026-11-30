@@ -568,7 +568,15 @@ class LibraryLogic(RouteNav):
             return "RESULTS"
         if st == V.DIALOGUE:
             return "RESET_DIALOGUE"
-        # Anything else: just follow the path (walk to the wisp). The checks along the way catch problems.
+        if st != V.WORLD:
+            # Unclear (maybe a study that just started): never walk then - a paid study would be wasted.
+            st = self._wait_state(lambda s: s in (V.WORLD, V.STUDY, V.RESULTS, V.DIALOGUE), 4.0)
+            if st in (V.STUDY, V.RESULTS):
+                return st
+            if st == V.DIALOGUE:
+                return "RESET_DIALOGUE"
+            if st != V.WORLD:
+                raise StepFailed(f"can't tell what's on screen ({st.lower()}) - not walking")
         if self.moves():
             self.target = self.target if (self.target and not self.target.get("maxed")) else self.pick_target()
             if self.target is None:

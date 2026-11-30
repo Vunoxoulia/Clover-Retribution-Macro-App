@@ -35,6 +35,8 @@ EXPECT = {
     # plus the debug boxes the macro draws): a silver and a red clover, then a red one.
     "study_badge_silver_live": (V.STUDY, [(737, 787), (1370, 690)], (0.85, 0.95)),
     "study_badge_live": (V.STUDY, [(1244, 372)], (0.5, 0.6)),
+    # Snapped (narrow) Roblox window, 1104x750: "Close the book" at full size, panel pushed down by the bars.
+    "study_snapped_live": (V.STUDY, [(630, 580), (876, 585)], (0.85, 0.95)),
     "results_village_0141": (V.RESULTS, [], None),
     "results_castle_0429": (V.RESULTS, [], None),
     "results_no_gold_shot": (V.RESULTS, [], None),
@@ -74,6 +76,8 @@ class FrameTests(unittest.TestCase):
 
     def test_classify_other_sizes(self):
         for name, img, (state, _, _) in self._each():
+            if "snapped" in name:           # a real narrow window: its fixed-size button doesn't resize like this
+                continue
             for w in (1280, 2560):
                 h = int(round(img.shape[0] * w / img.shape[1]))
                 small = cv2.resize(img, (w, h), interpolation=cv2.INTER_AREA)
