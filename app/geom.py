@@ -39,7 +39,7 @@ PARK = (0.500, 0.030)
 class Viewport:
     """Maps reference (nx, ny) to pixels of one client rectangle (screen coordinates)."""
 
-    def __init__(self, rect, dx=0.0, dy=0.0):
+    def __init__(self, rect, dx=0.0, dy=0.0, scale=None, uniform=False):
         l, t, r, b = (int(v) for v in rect)
         self.left, self.top = l, t
         self.W, self.H = max(1, r - l), max(1, b - t)
@@ -47,8 +47,18 @@ class Viewport:
         # reference shape: then the width limits it (a snapped 1104x750 window draws the dialogue at the width
         # scale, its buttons where nx * W puts them). So the UI scale is the smaller of the two.
         self.sy = self.H / REF_H
-        self.s = min(self.sy, self.W / REF_W)
+        self.s = min(self.sy, self.W / REF_W) if scale is None else scale
         self.dx, self.dy = dx, dy
+        # uniform: y is centred and scaled like x (a pop-up window drawn at a fixed size, e.g. the results)
+        self.uniform = uniform
+
+    @classmethod
+    def around(cls, vp, scale, found_xy, expected_nxy):
+        """A view for a centred, fixed-size window (the results): scale from the matched title, placed where
+        the title really is."""
+        v = cls(vp.rect, scale=scale, uniform=True)
+        ex, ey = v.lpt(*expected_nxy)
+        return cls(vp.rect, found_xy[0] - ex, found_xy[1] - ey, scale=scale, uniform=True)
 
     @property
     def rect(self):
@@ -60,7 +70,8 @@ class Viewport:
         return int(round(min(self.W - 1, max(0, x + self.dx))))
 
     def ly(self, ny):
-        return int(round(min(self.H - 1, max(0, ny * self.H + self.dy))))
+        y = self.H / 2 + (ny - 0.5) * REF_H * self.s if self.uniform else ny * self.H
+        return int(round(min(self.H - 1, max(0, y + self.dy))))
 
     def lpt(self, nx, ny, full=False):
         return self.lx(nx, full), self.ly(ny)
@@ -94,4 +105,4 @@ class Viewport:
             return self
         if abs(ddx) < 0.02 * self.W and abs(ddy) < 0.02 * self.H:
             return self
-        return Viewport(self.rect, self.dx + ddx, self.dy + ddy)
+        return Viewport(self.rect, self.dx + ddx, self.dy + ddy, scale=self.s, uniform=self.uniform)

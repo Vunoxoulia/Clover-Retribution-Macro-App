@@ -37,6 +37,7 @@ EXPECT = {
     "study_badge_live": (V.STUDY, [(1244, 372)], (0.5, 0.6)),
     # Snapped (narrow) Roblox window, 1104x750: "Close the book" at full size, panel pushed down by the bars.
     "study_snapped_live": (V.STUDY, [(630, 580), (876, 585)], (0.85, 0.95)),
+    "results_snapped_live": (V.RESULTS, [], None),
     "results_village_0141": (V.RESULTS, [], None),
     "results_castle_0429": (V.RESULTS, [], None),
     "results_no_gold_shot": (V.RESULTS, [], None),
@@ -123,6 +124,18 @@ class FrameTests(unittest.TestCase):
         img = load("study_two_clovers_0137")
         if img is not None:
             self.assertGreaterEqual(len(V.find_clovers(img, vp_of(img))), 2)
+
+    def test_results_window_located(self):
+        """The results window keeps its size: the button band / body are found around its real title."""
+        img = load("results_snapped_live")
+        if img is None:
+            self.skipTest("no snapped results frame")
+        rv = V.results_view(img, vp_of(img))
+        x1, y1, x2, y2 = rv.lrect(G.MODAL_BUTTON_BAND)
+        for bx, by in ((400, 481), (783, 481)):          # Study again / Leave in that shot
+            self.assertTrue(x1 < bx < x2 and y1 < by < y2, ((x1, y1, x2, y2), (bx, by)))
+        bx1, by1, bx2, by2 = rv.lrect(G.MODAL_BODY_ROI)
+        self.assertTrue(bx1 < 200 < bx2 and by1 < 310 < by2, (bx1, by1, bx2, by2))   # "Score 100 / 100"
 
     def test_timer(self):
         for name, img, (state, _, timer) in self._each():
@@ -220,6 +233,8 @@ class TextTests(unittest.TestCase):
         self.assertEqual(V.parse_results_button("Study again (25O Gold)"), ("again", 250))
         self.assertEqual(V.parse_results_button("Last clover level reached"), ("maxed", None))
         self.assertEqual(V.parse_results_button("Not enough Gold"), ("no_gold", None))
+        self.assertEqual(V.parse_results_button("Studly a again (250 Gold)"), ("again", 250))
+        self.assertEqual(V.parse_results_button("Study agaln (25O Gold)"), ("again", 250))
         self.assertIsNone(V.parse_results_button("Closing in 29s"))
 
     def test_results_body(self):

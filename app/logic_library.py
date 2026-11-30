@@ -1019,6 +1019,9 @@ class LibraryLogic(RouteNav):
         self.handle_ok_popup(fast=True)
         self._park(vp)
         time.sleep(0.15)
+        # The results window keeps its size and sits centred: read it relative to its own title.
+        img, _ = self.grab()
+        vp = V.results_view(img, vp)
         left_text, left_xy, leave_xy = self._results_buttons(vp)
         kind = V.parse_results_button(left_text)
         if kind is None or leave_xy is None:

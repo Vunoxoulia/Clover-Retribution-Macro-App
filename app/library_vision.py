@@ -128,26 +128,75 @@ def _anchor_template(name, height):
     return tpl
 
 
+# The results window is drawn at a fixed size, centred - not shrunk with the game window - so its title is
+# searched for over a wide area. Where the title's top-left sits in the reference layout (uniform, centred):
+STUDY_FINISHED_REF = (0.3087, 0.3365)
+_WIDE = {"study_finished": (0.0, 0.05, 1.0, 0.75)}
+
+
+def find_anchor(frame, vp, name):
+    """(score, (x, y) top-left in client px, UI scale) of the best match of a fixed text, trying the sizes it
+    can have: with the window height, with the UI scale (narrow windows), or not scaled at all ("Close the
+    book" and the results window keep their full size in a snapped 1104x750 window)."""
+    best = (0.0, None, 1.0)
+    if frame is None:
+        return best
+    src_h = ANCHORS[name][1]
+    heights = []
+    for h in sorted({int(vp.H), int(round(G.REF_H * vp.s)), int(src_h)}):
+        if not heights or h > heights[-1] * 1.03:            # sizes within 3% match the same anyway
+            heights.append(h)
+    for h in heights:
+        score, loc = _anchor_score_at(frame, vp, name, h)
+        if score > best[0]:
+            best = (score, loc, h / G.REF_H)
+    return best
+
+
 def anchor_score(frame, vp, name):
     """How well a fixed text ('Close the book', 'Study finished') matches inside its search area (0..1)."""
-    if frame is None:
-        return 0.0
-    # The text's size: with the window height, with the UI scale (narrow windows), or not scaled at all
-    # ("Close the book" stays its full size in a snapped 1104x750 window). Try all three.
-    heights = {int(vp.H), int(round(G.REF_H * vp.s)), int(ANCHORS[name][1])}
-    return max(_anchor_score_at(frame, vp, name, h) for h in heights)
+    return find_anchor(frame, vp, name)[0]
 
 
 def _anchor_score_at(frame, vp, name, height):
     tpl = _anchor_template(name, height)
     if tpl is None:
-        return 0.0
-    x1, y1, x2, y2 = vp.lrect(ANCHORS[name][2])
+        return 0.0, None
+    wide = _WIDE.get(name)
+    x1, y1, x2, y2 = vp.lrect(wide, full=True) if wide else vp.lrect(ANCHORS[name][2])
     crop = frame[y1:y2, x1:x2]
     if crop.size == 0 or crop.shape[0] < tpl.shape[0] or crop.shape[1] < tpl.shape[1]:
-        return 0.0
+        return 0.0, None
     gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop
-    return float(cv2.matchTemplate(gray, tpl, cv2.TM_CCOEFF_NORMED).max())
+    if not wide:
+        _, mx, _, loc = cv2.minMaxLoc(cv2.matchTemplate(gray, tpl, cv2.TM_CCOEFF_NORMED))
+        return float(mx), (x1 + loc[0], y1 + loc[1])
+    # A wide search is run on a half-size picture first (4x fewer pixels - the minigame checks the screen
+    # many times a second), then confirmed at full size right around the spot it found.
+    small = cv2.resize(gray, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
+    tsmall = cv2.resize(tpl, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
+    if small.shape[0] < tsmall.shape[0] or small.shape[1] < tsmall.shape[1]:
+        return 0.0, None
+    _, mx, _, loc = cv2.minMaxLoc(cv2.matchTemplate(small, tsmall, cv2.TM_CCOEFF_NORMED))
+    if mx < 0.45:
+        return float(mx), None
+    th, tw = tpl.shape[:2]
+    cx, cy, pad = loc[0] * 2, loc[1] * 2, 6
+    ax, ay = max(0, cx - pad), max(0, cy - pad)
+    win = gray[ay:cy + th + pad, ax:cx + tw + pad]
+    if win.shape[0] < th or win.shape[1] < tw:
+        return float(mx), None
+    _, mx, _, loc = cv2.minMaxLoc(cv2.matchTemplate(win, tpl, cv2.TM_CCOEFF_NORMED))
+    return float(mx), (x1 + ax + loc[0], y1 + ay + loc[1])
+
+
+def results_view(frame, vp):
+    """A Viewport for the results window, placed from where its 'Study finished' title really is (the
+    MODAL_* rects are read through it). Falls back to the normal one if the title isn't found."""
+    score, loc, s = find_anchor(frame, vp, "study_finished")
+    if loc is None or score < ANCHORS["study_finished"][3]:
+        return vp
+    return G.Viewport.around(vp, s, loc, STUDY_FINISHED_REF)
 
 
 def anchor_seen(frame, vp, name):
@@ -400,7 +449,8 @@ def parse_results_button(text):
         return "maxed", None
     if "notenough" in n:
         return "no_gold", None
-    if "studyagain" in n or "study" in n and "again" in n:
+    # Misreads seen: 'Studly a again (250 Gold)'. "again" alone (or stud... + gold) is enough.
+    if "again" in n or ("stud" in n and "gold" in n):
         inside = re.search(r"\(([^)]*)", text or "")
         digits = ""
         if inside:
