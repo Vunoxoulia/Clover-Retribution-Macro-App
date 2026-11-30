@@ -157,9 +157,13 @@ class LibraryLogic(RouteNav):
     def _click(self, x, y):
         """A dialogue / results button: the same click as the clovers (slide in, nudge until Roblox shows the
         hand, press in place) - just slower, since a missed button costs more than a missed clover."""
+        if not self.alive():
+            raise StepFailed("stopped")                  # F6 wins: never click after Stop
         if not self._arrow:
             self._learn_arrow(self.vp())
         ok, _ = self._hover_click(x, y, glide=BUTTON_GLIDE, hover_max=BUTTON_HOVER_MAX, hold=BUTTON_HOLD)
+        if ok is None:
+            raise StepFailed("stopped")
         if not ok:
             raise StepFailed("click skipped - Roblox wasn't the window in front")
         return True
@@ -895,6 +899,8 @@ class LibraryLogic(RouteNav):
             if n % 2:                         # end on the target's own spot
                 RobloxInputDriver.nudge(-1, 0)
             time.sleep(0.012)
+            if not self.alive():              # Stop (F6) pressed while moving there: don't press
+                return None, hand
             return RobloxInputDriver.press_here(duration=hold, guard=True), hand
 
     def play_minigame(self, vp):
@@ -967,6 +973,8 @@ class LibraryLogic(RouteNav):
                         counts[kind] += 1
                         recent.append((x, y, time.perf_counter()))
                         last_xy = (x, y)
+                    elif clicked is None:         # stopped (F6)
+                        break
                     else:
                         skipped += 1
                 recent = [r for r in recent if time.perf_counter() - r[2] < 0.6]
