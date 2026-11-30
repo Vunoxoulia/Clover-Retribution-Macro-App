@@ -974,7 +974,7 @@ class LibraryLogic(RouteNav):
         counts = {"red": 0, "gold": 0, "silver": 0}
         seen_at, recent = {}, []
         last_xy = vp.lpt(0.5, 0.5)
-        gone, skipped, empty = 0, 0, 0
+        gone_since, skipped = None, 0
         start = time.perf_counter()
         last_log = start
         self.studying.set()
@@ -991,21 +991,18 @@ class LibraryLogic(RouteNav):
                 if img is None or not img.size:
                     time.sleep(0.02)
                     continue
-                # "Close the book" on screen = still studying; "Study finished" = over.
+                # The minigame ends ONLY on what's always true: "Study finished" is showing, or the minigame screen
+                # ("Close the book" / the black bars) has been gone for over a second. The timer bar is NOT used:
+                # where it sits depends on the window, and reading it wrong ended studies after 3 s.
                 st = V.classify(img, vp)
                 if st == V.RESULTS:
                     break
                 if st != V.STUDY:
-                    gone += 1
-                    if gone >= 3:
+                    gone_since = gone_since or t0
+                    if t0 - gone_since >= 1.0:
                         break
                 else:
-                    gone = 0
-                frac = V.timer_fraction(img, vp)
-                # "Timer empty" twice in a row: one unreadable frame (something over the panel) mustn't end it.
-                empty = empty + 1 if (el > 3.0 and frac is not None and frac <= 0.004) else 0
-                if empty >= 2:
-                    break
+                    gone_since = None
                 if el > STUDY_SECONDS + 3.0:
                     self.app.log("Minigame ran past 48 s - pressing Close the book.")
                     x, y = vp.pt(*G.CLOSE_BOOK)
@@ -1048,8 +1045,7 @@ class LibraryLogic(RouteNav):
                 recent = [r for r in recent if time.perf_counter() - r[2] < 0.6]
                 if t0 - last_log >= 5.0:
                     last_log = t0
-                    left = f", {frac * STUDY_SECONDS:.0f} s left" if frac is not None else ""
-                    self.app.log(f"   clicked {sum(counts.values())} clovers{left}")
+                    self.app.log(f"   clicked {sum(counts.values())} clovers, {el:.0f} s in")
                 time.sleep(max(0.002, 0.05 - (time.perf_counter() - t0)))
         finally:
             self.studying.clear()
@@ -1096,7 +1092,8 @@ class LibraryLogic(RouteNav):
             WATCHER.checkpoint("Library")
         except Exception:
             pass
-        self.handle_ok_popup(fast=True)
+        # No pop-up handling here: the results screen is the macro's own job (Study again / Leave). A saved pop-up
+        # of those buttons would click them first and fight Focus / Rotate.
         self._park(vp)
         time.sleep(0.15)
         # The results window keeps its size and sits centred: read it relative to its own title (rv). The game

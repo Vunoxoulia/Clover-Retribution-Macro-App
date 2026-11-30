@@ -248,5 +248,35 @@ class CycleTests(unittest.TestCase):
         self.assertEqual(ev[:5], ["MOVE", "TIER", "PICK Rift Snatch", "MINIGAME", "LEAVE"])
 
 
+class MinigameEndTests(unittest.TestCase):
+    """The minigame ends on "Study finished" (or the minigame screen gone), never on the timer bar - on a tester's
+    1902x1070 window the timer read 0 every frame and studies ended after 3 s."""
+
+    def run_minigame(self, frames_for):
+        import cv2
+        here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "frames")
+        study = cv2.imread(os.path.join(here, "study_tester_live.png"))
+        results = cv2.imread(os.path.join(here, "results_village_0141.jpg"))
+        if study is None or results is None:
+            self.skipTest("frames missing")
+        import time as _t
+        lg = make_logic(FakeGame([], {}), [])
+        vp = G.Viewport([0, 0, study.shape[1], study.shape[0]])
+        t0 = _t.perf_counter()
+        rvp = G.Viewport([0, 0, results.shape[1], results.shape[0]])
+        lg.utils = types.SimpleNamespace(capture_screen_bgr=lambda r: study if _t.perf_counter() - t0 < frames_for
+                                         else cv2.resize(results, (study.shape[1], study.shape[0])))
+        lg._learn_arrow = lambda vp: None
+        lg._click_clover = lambda x, y: (True, True)
+        lg._alive_fn = lambda: _t.perf_counter() - t0 < 20
+        L.LibraryLogic.play_minigame(lg, vp)
+        return _t.perf_counter() - t0
+
+    def test_timer_reading_zero_doesnt_end_the_minigame(self):
+        took = self.run_minigame(5.0)
+        self.assertGreaterEqual(took, 5.0)                       # kept going while the study was on screen
+        self.assertLess(took, 8.0)                               # and stopped once the results showed
+
+
 if __name__ == "__main__":
     unittest.main()

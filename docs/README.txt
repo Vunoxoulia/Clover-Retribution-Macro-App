@@ -1,16 +1,14 @@
 HOW TO RUN SPATIAL MACRO
 ========================
 
-WHAT'S NEW IN V7.1
-==================
+WHAT'S NEW IN V7.1.1
+====================
 
 Library
-- F6 always starts by walking to the wisp - no more "can't tell what's on screen" at the start
-- The dialogue is found by reading its buttons, so it works at any window size (no health bar check)
-- Moves are matched by name only - long names like "Paint Magic: Stormwash" are no longer marked maxed by mistake
-- A move that disappears from the wisp's list (maxed) is taken out of Moves; if that was a misread, it comes back
-  on the next read
-- Removed: "Order: lowest level first" and the Lv / % shown in Moves (use the arrows in Moves for the order)
+- The minigame no longer stops after a few seconds on some window sizes: it now keeps clicking until
+  "Study finished" shows
+- Pop ups you saved for "Study again" / "Leave" no longer click those buttons before the macro does (Focus and
+  Rotate decide them) - you can delete those pop ups
 
 PREREQUISITES & SYSTEM REQUIREMENTS
 ==================================
