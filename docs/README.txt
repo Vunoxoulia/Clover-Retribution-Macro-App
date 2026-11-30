@@ -1,14 +1,16 @@
 HOW TO RUN SPATIAL MACRO
 ========================
 
-WHAT'S NEW IN V7
-================
+WHAT'S NEW IN V7.1
+==================
 
 Library (rewritten for the new Clover Training)
-- Stand by the chair and press F6: it walks to the wisp, picks Clover Training, reads the price, picks your move,
-  clicks the clovers and uses "Study again" until the move is maxed - then the next move
-- T1 / T2, Focus or Rotate and training order; it stops when the game says "Not enough gold"
-- Works at any window size
+- Stand by the chair and press F6: it walks to the wisp, opens Clover Training (T1 or T2), picks your move and
+  clicks the clovers - Focus uses "Study again" until the move is done, Rotate moves on to the next move
+- Moves are read from the wisp's list by name (Sync, F4); a move that disappears from the list (maxed) is taken
+  out of Moves by itself
+- T1 / T2, Focus or Rotate, training order (arrows in Moves); it stops when the game says "Not enough gold"
+- Works at any window size, a snapped Roblox window included
 - No more hotbar gold check, button pictures or Full Auto Setup
 - New Setup page: How to use, Route, Training, Moves, Advanced
 
@@ -18,8 +20,6 @@ Every macro
 - Saved spots (pop ups, fishing, mining, Skill hotbar and areas) follow the Roblox window when you move it
   (after resizing Roblox, re-pick a spot if it's off)
 - Snap Roblox: Roblox on the left, the macro on the right
-- New V7 look: dark theme, header with live status, Start / Stop always at the bottom
-- Picking a box or spot works on every monitor
 - Less flicker on some PCs while the macros read the screen (cursor / game window flashing)
 - Choosing your own sound works again (the file picker stays in front and tells you if something goes wrong)
 
