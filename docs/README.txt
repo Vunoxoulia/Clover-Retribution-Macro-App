@@ -10,6 +10,39 @@ Library
 - Pop ups you saved for "Study again" / "Leave" no longer click those buttons before the macro does (Focus and
   Rotate decide them) - you can delete those pop ups
 
+
+WHAT'S NEW IN V7.1
+==================
+
+Library
+- F6 always starts by walking to the wisp - no more "can't tell what's on screen" at the start
+- The dialogue is found by reading its buttons, so it works at any window size (no health bar check)
+- Moves are matched by name only - long names like "Paint Magic: Stormwash" are no longer marked maxed by mistake
+- A move that disappears from the wisp's list (maxed) is taken out of Moves; if that was a misread, it comes back
+  on the next read
+- Removed: "Order: lowest level first" and the Lv / % shown in Moves (use the arrows in Moves for the order)
+
+
+WHAT'S NEW IN V7
+================
+
+Library (rewritten for the new Clover Training)
+- Stand by the chair and press F6: it walks to the wisp, picks Clover Training, reads the price, picks your move,
+  clicks the clovers and uses "Study again" until the move is maxed - then the next move
+- T1 / T2, Focus or Rotate and training order; it stops when the game says "Not enough gold"
+- Works at any window size
+- No more hotbar gold check, button pictures or Full Auto Setup
+- New Setup page: How to use, Route, Training, Moves, Advanced
+
+Every macro
+- How to use card at the top of every macro (Library, Mining, Fishing, Skill): numbered steps, each with the
+  button to click (or the key to press) right there - and pictures for the Library (Sync result, where to stand)
+- Saved spots (pop ups, fishing, mining, Skill hotbar and areas) follow the Roblox window when you move it
+  (after resizing Roblox, re-pick a spot if it's off)
+- Snap Roblox: Roblox on the left, the macro on the right
+- Less flicker on some PCs while the macros read the screen (cursor / game window flashing)
+- Choosing your own sound works again (the file picker stays in front and tells you if something goes wrong)
+
 PREREQUISITES & SYSTEM REQUIREMENTS
 ==================================
 
