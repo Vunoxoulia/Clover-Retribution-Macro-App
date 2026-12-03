@@ -1,6 +1,18 @@
 HOW TO RUN SPATIAL MACRO
 ========================
 
+WHAT'S NEW IN V7.2.1
+====================
+
+Library
+- The dialogue's buttons are found on the whole Roblox window (by "Nevermind.", "Skip", "[Clover Training]"...)
+  instead of fixed spots, so reading works on any screen layout - also when the Library is retried
+- "Close the book" is looked for across the whole bottom of the window
+- Moves with almost the same name ("Star Magic: Quartile Scutum / Hasta / Flagllum") are no longer mixed up or
+  ignored
+- The price is read from the wisp's own text, next to its buttons
+
+
 WHAT'S NEW IN V7.2
 ==================
 

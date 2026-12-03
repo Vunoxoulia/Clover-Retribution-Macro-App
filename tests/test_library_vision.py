@@ -222,6 +222,36 @@ class TextTests(unittest.TestCase):
                       "[Personal Ba", "[Leave]"):
             self.assertIsNone(V.move_name(other), other)
 
+    def test_same_prefix_moves_stay_apart(self):
+        saved = ["Star Magic: Quartile Flagllum", "Star Magic: Quartile Scutum", "Star Magic: Quartile Hasta",
+                 "Star Magic: Grand Conjunction", "Mana Burst", "Mana Bullet"]
+        self.assertEqual(V.best_move("Star Magic: Quartile Scutum", saved), "Star Magic: Quartile Scutum")
+        self.assertEqual(V.best_move("Star Magic: Quartile Hasta", saved), "Star Magic: Quartile Hasta")
+        self.assertEqual(V.best_move("Star Magice: Quartile Flagllum", saved), "Star Magic: Quartile Flagllum")  # OCR slip
+        self.assertEqual(V.best_move("Mana Burst", saved), "Mana Burst")
+        self.assertIsNone(V.best_move("Star Magic: Opposition Gemini", saved))     # a new move, not an old one
+        self.assertIsNone(V.best_move("Star Magic: Quartile", saved))              # ambiguous: no guess
+
+    def test_button_column_found_anywhere(self):
+        def line(x, y, text, w=120, h=16):
+            return ([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], text, 0.9)
+        rect = (100, 50, 2020, 1130)                                               # a window at an offset
+        lines = [line(150, 120, "Active Quest"), line(130, 700, "Party", 60),
+                 line(900, 720, "Interact", 90),
+                 line(400, 950, "[It doesn't seem to be able to talk, but you feel", 520),
+                 line(400, 975, "like you have a few options to choose from...]", 500),
+                 line(1500, 900, "New opportunities. [Class Reset]", 180),
+                 line(1500, 960, "I'd like to research. [Clover Training]", 190),
+                 line(1500, 1020, "Nevermind.", 90)]
+        col = V.button_column(lines, rect)
+        self.assertIsNotNone(col)
+        inside = [t for b, t, _ in lines if V.in_column(b, col, t)]
+        self.assertEqual(inside, ["New opportunities. [Class Reset]", "I'd like to research. [Clover Training]",
+                                  "Nevermind."])
+        self.assertIn("options to choose", V.dialogue_body_text(lines, col))
+        self.assertNotIn("Party", V.dialogue_body_text(lines, col))
+        self.assertIsNone(V.button_column([line(1500, 900, "Paint Magic: Stormwash")], rect))   # hotbar text only
+
     def test_list_open(self):
         self.assertTrue(V.list_open(["Mana Starfall (Lv 0, 2%)", "Nevermind."]))
         self.assertFalse(V.list_open(["New opportunities. [Class Reset]", "I'd like to research. [Clover Training]",

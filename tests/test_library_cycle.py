@@ -140,6 +140,8 @@ def make_logic(game, moves, mode="focus", last_list=None, unticked=()):
     lg._settle = lambda vp, timeout=1.2: True
     lg._scroll_to_top = lambda vp, max_notches=25: game.scroll_top() or True
     lg._stable_text = lambda vp, rect, timeout, need=None: "A seat costs 250 gold. Which spell are you after?"
+    lg._read_price = lambda vp, timeout=4.0: "A seat costs 250 gold. Which spell are you after?"
+    lg._body_text = lambda vp: "Which spell are you after?"
     lg._text = lambda vp, rect, upscale=2: "Score 90 / 100 Taken 50 Missed 2 Clover XP +20"
     lg.play_minigame = lambda vp: game.minigame()
     lg._results_buttons = lambda rv: game.results_buttons()

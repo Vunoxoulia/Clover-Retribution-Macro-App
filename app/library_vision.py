@@ -117,7 +117,8 @@ def _anchor_template(name, height):
 # The results window is drawn at a fixed size, centred - not shrunk with the game window - so its title is
 # searched for over a wide area. Where the title's top-left sits in the reference layout (uniform, centred):
 STUDY_FINISHED_REF = (0.3087, 0.3365)
-_WIDE = {"study_finished": (0.0, 0.05, 1.0, 0.75)}
+_WIDE = {"study_finished": (0.0, 0.05, 1.0, 0.75),
+         "close_book": (0.0, 0.78, 1.0, 1.0)}         # fixed size, centred at the bottom: searched across the width
 
 
 def find_anchor(frame, vp, name):
@@ -418,6 +419,93 @@ def list_open(texts):
     "Nevermind." too, so that alone doesn't count)."""
     texts = list(texts or [])
     return any(move_name(t) for t in texts) and not any(tier_of(t) for t in texts)
+
+
+def best_move(read, names, min_score=0.86, margin=0.06):
+    """Which of `names` the read name is, or None. An exact match always wins. Otherwise the closest name must be
+    close (OCR slips) AND clearly closer than the next one - so moves that share most of their name
+    ("Star Magic: Quartile Scutum" / "... Hasta" / "... Flagllum") are never mixed up."""
+    nr = norm(read)
+    if not nr:
+        return None
+    scored = []
+    for n in names or []:
+        nn = norm(n)
+        if not nn:
+            continue
+        if nn == nr:
+            return n
+        scored.append((difflib.SequenceMatcher(None, nr, nn).ratio(), n))
+    if not scored:
+        return None
+    scored.sort(key=lambda s: -s[0])
+    best = scored[0]
+    second = scored[1][0] if len(scored) > 1 else 0.0
+    return best[1] if best[0] >= min_score and best[0] - second >= margin else None
+
+
+# --- the dialogue's buttons, found by their fixed words anywhere on the window ----------------------------------
+def is_button_anchor(text):
+    """A dialogue button whose words never change: Nevermind, Skip, Leave, the tier / class buttons."""
+    n = norm(text)
+    return bool(n) and (is_nevermind(text) or is_skip(text) or n in ("leave", "[leave]") or tier_of(text) is not None
+                        or any(k in n for k in ("classreset", "newopportunities", "personalbank")))
+
+
+def _box_x(box):
+    xs = [p[0] for p in box]
+    return min(xs), max(xs)
+
+
+def _box_y(box):
+    ys = [p[1] for p in box]
+    return min(ys), max(ys)
+
+
+def button_column(lines, rect):
+    """Where the dialogue's buttons are: (x1, y1, x2, y2) in the same coordinates as `lines` / `rect` (the game
+    area), from the fixed-word buttons found anywhere in it. None when no such button is on screen."""
+    l, t, r, b = rect
+    W, H = r - l, b - t
+    anchors = [(box, txt) for box, txt, *_ in lines if is_button_anchor(txt) and _box_y(box)[0] > t + 0.45 * H]
+    if not anchors:
+        return None
+    x1 = min(_box_x(box)[0] for box, _ in anchors)
+    x2 = max(_box_x(box)[1] for box, _ in anchors)
+    text_h = max(8.0, min(_box_y(box)[1] - _box_y(box)[0] for box, _ in anchors))
+    pad = max(0.6 * (x2 - x1), 0.03 * W)
+    # The buttons stack upwards from the fixed ones; at most ~5 rows show at a time (a row is ~3.5 text heights).
+    y1 = max(t + 0.50 * H, min(_box_y(box)[0] for box, _ in anchors) - 5 * 3.5 * text_h)
+    return (int(max(l, x1 - pad)), int(y1), int(min(r, x2 + pad)), int(b))
+
+
+# Text that can sit over the buttons but isn't one: Roblox's own "E Interact" prompt.
+_NOT_BUTTONS = ("interact",)
+
+
+def in_column(box, col, text=None):
+    cx = sum(_box_x(box)) / 2
+    cy = sum(_box_y(box)) / 2
+    if text is not None and norm(text) in _NOT_BUTTONS + ("e" + _NOT_BUTTONS[0],):
+        return False
+    return col[0] <= cx <= col[2] and col[1] <= cy <= col[3]
+
+
+def dialogue_body_text(lines, col):
+    """The NPC's own text: the lines just left of the button column, at the same height (the price is in there).
+    The HUD, quest panels and the interact prompt elsewhere on screen are not read."""
+    if not col:
+        return ""
+    width = col[2] - col[0]
+    # The NPC's text box starts level with the top button: nothing above that (HUD labels, quest panel) is read.
+    buttons = [box for box, t, *_ in lines if in_column(box, col, t)]
+    top = (min(_box_y(b)[0] for b in buttons) - 0.5 * (_box_y(buttons[0])[1] - _box_y(buttons[0])[0])) if buttons \
+        else col[1]
+    pick = [(box, t) for box, t, *_ in lines
+            if not in_column(box, col) and norm(t) not in _NOT_BUTTONS + ("einteract",)
+            and col[0] - 4 * width <= _box_x(box)[0] and sum(_box_x(box)) / 2 < col[0] and _box_y(box)[0] >= top]
+    pick.sort(key=lambda bt: (_box_y(bt[0])[0], _box_x(bt[0])[0]))
+    return " ".join(t for _, t in pick)
 
 
 def same_move(a, b):

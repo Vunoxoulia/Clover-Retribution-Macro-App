@@ -141,11 +141,94 @@ class LibraryLogic(RouteNav):
         return st, img, vp
 
     def _dialogue_texts(self, vp):
-        """The words on the dialogue's buttons (empty = no dialogue). Read where the buttons are, mouse untouched."""
+        """The words on the dialogue's buttons (empty = no dialogue), mouse untouched. Once the column is known for
+        this window size only the column is read (quick - this runs all the time while walking)."""
+        return [t for t, *_ in V.group_lines(self._column_lines(vp, refind=False)) if len(V.norm(t)) >= 3]
+
+    # --- where the dialogue's buttons are: FOUND on the whole window, never assumed --------------------------------
+    def _read_window(self, vp):
+        """Every line of text on the whole Roblox window (screen coordinates). The top strip is skipped: the macro's
+        own status badge sits there and repeats the log."""
+        r = vp.rect
         try:
-            return [t for t, *_ in V.group_lines(self._ocr(vp, G.OPTIONS_COL)) if len(V.norm(t)) >= 3]
+            lines = self.utils.get_text_from_region(r, upscale=1)
         except Exception:
             return []
+        top = r[1] + 0.12 * vp.H
+        out = []
+        for box, text, conf in lines:
+            box = [[p[0] + r[0], p[1] + r[1]] for p in box]
+            if float(conf) >= 0.3 and text.strip() and sum(p[1] for p in box) / len(box) > top:
+                out.append((box, text, conf))
+        return out
+
+    def _saved_column(self, vp):
+        """The button column remembered for this window size (it only moves when the window size changes)."""
+        c = self.cfg("library_button_col") or {}
+        if c.get("size") == [vp.W, vp.H] and len(c.get("rel") or []) == 4:
+            x1, y1, x2, y2 = c["rel"]
+            return (vp.left + x1, vp.top + y1, vp.left + x2, vp.top + y2)
+        return None
+
+    def _find_column(self, vp, lines=None):
+        """Read the whole window and find the button column by the buttons that never change (Nevermind, Skip,
+        [Clover Training], [Class Reset]...). Remembered per window size. None if no such button is showing."""
+        lines = self._read_window(vp) if lines is None else lines
+        col = V.button_column(lines, vp.rect)
+        if col:
+            self.app.settings.set("library_button_col", {
+                "size": [vp.W, vp.H], "rel": [col[0] - vp.left, col[1] - vp.top, col[2] - vp.left, col[3] - vp.top]})
+        return col, lines
+
+    def _column_lines(self, vp, refind=True):
+        """OCR lines of the dialogue's buttons. Reads the remembered column (quick); if that's unknown - or empty while
+        buttons are expected (refind) - reads the whole window and finds the column again. [] = no dialogue."""
+        col = self._saved_column(vp)
+        if col:
+            lines = [ln for ln in self._ocr_abs(vp, col) if V.in_column(ln[0], col, ln[1])]
+            if lines or not refind:
+                return lines
+        col, lines = self._find_column(vp)
+        if not col:
+            if not refind:
+                return []
+            # No fixed button in sight (e.g. a move list scrolled away from "Nevermind." and the column never seen
+            # on this window size): read where the buttons sit in the reference layout.
+            r = tuple(vp.arect(G.OPTIONS_COL))
+            return [ln for ln in self._ocr_abs(vp, r) if V.in_column(ln[0], r, ln[1])]
+        return [ln for ln in lines if V.in_column(ln[0], col, ln[1])]
+
+    def _ocr_abs(self, vp, rect, upscale=2):
+        """OCR of a screen rectangle (bigger enlargement for small windows, like _ocr)."""
+        upscale = min(4, max(upscale, round(upscale / max(vp.s, 0.25))))
+        r = [int(v) for v in rect]
+        try:
+            return [([[p[0] + r[0], p[1] + r[1]] for p in box], text, conf)
+                    for box, text, conf in self.utils.get_text_from_region(r, upscale=upscale)]
+        except Exception:
+            return []
+
+    def _col_rect(self, vp):
+        """The button column (found), or where it sits in the reference layout if it was never found yet."""
+        return self._saved_column(vp) or tuple(vp.arect(G.OPTIONS_COL))
+
+    def _body_text(self, vp):
+        """The NPC's text next to the buttons (where the price is), read from the whole window."""
+        col, lines = self._find_column(vp)
+        if not col:
+            col = self._saved_column(vp)
+        return V.dialogue_body_text(lines, col)
+
+    def _read_price(self, vp, timeout=4.0):
+        """The price in the NPC's reply (it types the reply out, so read until it's there)."""
+        end = time.perf_counter() + timeout
+        text = ""
+        while self.alive():
+            text = self._body_text(vp)
+            if V.parse_price(text) is not None or time.perf_counter() >= end:
+                return text
+            time.sleep(0.25)
+        return text
 
     def _wait_state(self, ok, timeout, poll=0.1):
         end = time.perf_counter() + timeout
@@ -215,12 +298,16 @@ class LibraryLogic(RouteNav):
     # dialogue buttons
     # ------------------------------------------------------------------------------------------------------
     def option_rows(self, vp=None):
+        """The dialogue's buttons: [{"text", "x", "y"}], x = the middle of the button column."""
         vp = vp or self.vp()
         self._park(vp)
         time.sleep(0.05)
-        rows = V.group_lines(self._ocr(vp, G.OPTIONS_COL))
-        cx = vp.pt(*G.OPTIONS_CENTER)[0]
-        return [{"text": t, "x": cx, "y": int((y1 + y2) / 2)} for t, x1, y1, x2, y2 in rows]
+        lines = self._column_lines(vp)
+        if not lines:
+            return []
+        col = self._col_rect(vp)
+        cx = (col[0] + col[2]) // 2
+        return [{"text": t, "x": cx, "y": int((y1 + y2) / 2)} for t, x1, y1, x2, y2 in V.group_lines(lines)]
 
     def stable_rows(self, timeout=4.0, vp=None):
         vp = vp or self.vp()
@@ -264,7 +351,7 @@ class LibraryLogic(RouteNav):
         return clicked
 
     def _col_crop(self, vp):
-        return self.utils.capture_screen_bgr(vp.arect(G.OPTIONS_COL))
+        return self.utils.capture_screen_bgr(list(self._col_rect(vp)))
 
     def _settle(self, vp, timeout=1.2):
         """Wait until the option list stops moving (Roblox scrolls smoothly, a bit after the wheel)."""
@@ -280,7 +367,8 @@ class LibraryLogic(RouteNav):
 
     def _scroll(self, vp, notches):
         """Wheel `notches` (> 0 = up) one at a time over the option list, letting it settle after each."""
-        x, y = vp.pt(*G.OPTIONS_CENTER)
+        c = self._col_rect(vp)
+        x, y = (c[0] + c[2]) // 2, (c[1] + c[3]) // 2
         step = 1 if notches > 0 else -1
         for _ in range(abs(int(notches))):
             if not self.alive():
@@ -329,7 +417,7 @@ class LibraryLogic(RouteNav):
                 name = V.move_name(r["text"])
                 if not name:
                     continue
-                if not any(V.same_move(s, name) for s in seen):
+                if V.best_move(name, seen) is None:
                     seen.append(name)
                 if want and want(name):
                     r["name"] = name
@@ -355,7 +443,7 @@ class LibraryLogic(RouteNav):
         gone = []
         if complete:
             for n in last:
-                if any(V.same_move(n, s) for s in seen):
+                if V.best_move(n, seen) is not None:
                     continue
                 m = self._find_move(self.moves(), n)
                 if m is not None and not m.get("enabled"):
@@ -363,13 +451,13 @@ class LibraryLogic(RouteNav):
                 gone.append(n)
                 self.app.log(f"{n} is gone from the wisp's list (maxed) - removed from Moves.")
                 self.app.settings.mutate(lambda st, n=n: st.__setitem__(
-                    "library_moves", [x for x in st.get("library_moves", []) if not V.same_move(x.get("name", ""), n)]))
+                    "library_moves", [x for x in st.get("library_moves", []) if V.norm(x.get("name", "")) != V.norm(n)]))
             if gone:
                 self._refresh_gui()
             keep = list(seen)
         else:
             # A partial read (stopped at the wanted move): what it saw is still there, the rest stays as it was.
-            keep = list(seen) + [n for n in last if not any(V.same_move(n, s) for s in seen)]
+            keep = list(seen) + [n for n in last if V.best_move(n, seen) is None]
         if seen:
             self.app.settings.set("library_last_list", keep)
         return gone
@@ -411,8 +499,8 @@ class LibraryLogic(RouteNav):
 
     def _find_move(self, lst, name):
         n = V.norm(name)
-        return (next((m for m in lst if V.norm(m.get("name")) == n), None)
-                or next((m for m in lst if V.same_move(m.get("name", ""), name)), None))
+        hit = V.best_move(name, [m.get("name", "") for m in lst])
+        return next((m for m in lst if m.get("name", "") == hit), None) if hit else None
 
     def candidates(self):
         return [m for m in self.moves() if m.get("enabled") and not m.get("maxed")]
@@ -802,7 +890,7 @@ class LibraryLogic(RouteNav):
     def _st_price(self):
         vp = self.vp()
         self._skip_reply(vp)
-        text = self._stable_text(vp, G.DIALOG_BODY, 4.0, need=lambda t: V.parse_price(t) is not None)
+        text = self._read_price(vp, 4.0)
         price = V.parse_price(text)
         if price is None:
             path = self.save_debug_shot("library_price_text")
@@ -833,13 +921,14 @@ class LibraryLogic(RouteNav):
                 return "DONE"
         while self.alive():
             name = self.target["name"]
-            want = lambda n, name=name: V.same_move(name, n)
+            names = [m.get("name", "") for m in self.moves()]
+            want = lambda n, name=name, names=names: V.best_move(n, names) == name
             row, seen, complete = self.scan_list(vp, want=want)
             if not row and complete:
                 # Not found in a full read of the list: read it once more before calling the move maxed -
                 # a misread row must never retire a move that's still there.
                 row, seen2, complete = self.scan_list(vp, want=want)
-                seen = seen + [s for s in seen2 if not any(V.same_move(s, x) for x in seen)]
+                seen = seen + [s for s in seen2 if V.best_move(s, seen) is None]
             if seen:
                 self.upsert_rows(seen)
             gone = self._compare_with_last_list(seen, complete)
@@ -852,7 +941,7 @@ class LibraryLogic(RouteNav):
             if not complete:
                 self._leave_dialogue(vp)
                 raise StepFailed(f"couldn't read the whole move list to find {name}")
-            if not any(V.same_move(name, g) for g in gone):
+            if V.best_move(name, gone) is None:
                 # Missing, but it wasn't in the last list either (never seen there): nothing says it maxed - the list
                 # is late (lag) or the move isn't the wisp's. Read again; never mark it maxed.
                 self._leave_dialogue(vp)
@@ -881,7 +970,7 @@ class LibraryLogic(RouteNav):
             if st in (V.STUDY, V.RESULTS):
                 return st
             if st == V.DIALOGUE:
-                body = self._text(vp, G.DIALOG_BODY)
+                body = self._body_text(vp)
                 if "enoughgold" in V.norm(body):          # the game's own "Not enough gold"
                     self._leave_dialogue(vp)
                     if self.cfg("sound_when_done", False):
@@ -889,8 +978,9 @@ class LibraryLogic(RouteNav):
                         play_sound("done")
                     raise StopLibrary("the game says not enough gold.")
                 if picked and not reclicked and time.perf_counter() - start > 2.0:
+                    want = picked.get("name") or ""
                     still = next((r for r in self.option_rows(vp)
-                                  if V.same_move(picked["text"], r["text"])), None)
+                                  if V.move_name(r["text"]) and V.best_move(V.move_name(r["text"]), [want])), None)
                     if still:
                         reclicked = True
                         self.app.log("   check: the minigame didn't start - clicking the move again")
@@ -1362,7 +1452,7 @@ class LibraryLogic(RouteNav):
                 self._click(row["x"], row["y"])
                 vp = self.vp()
                 self._skip_reply(vp)
-                text = self._stable_text(vp, G.DIALOG_BODY, 4.0, need=lambda t: V.parse_price(t) is not None)
+                text = self._read_price(vp, 4.0)
                 price = V.parse_price(text)
                 if price is not None:
                     say(f"{want.upper()} price here: {price:,} gold per study.")
