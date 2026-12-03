@@ -31,6 +31,7 @@ CLOVER_RECLICK = 0.4     # s before the same spot is clicked again
 BUTTON_GLIDE = 0.12
 BUTTON_HOVER_MAX = 0.6
 BUTTON_HOLD = 0.06
+CONFIRM_QUICK = 1.5      # s after picking a move with only the quick minigame check (no slow text reads)
 TIERS = ("t1", "t2")
 MODES = ("focus", "rotate")
 LOCATIONS = ("spatial_library", "castle")
@@ -140,6 +141,11 @@ class LibraryLogic(RouteNav):
             st = V.DIALOGUE if self._dialogue_texts(vp) else V.WORLD
         return st, img, vp
 
+    def _quick_state(self):
+        """Minigame / results / anything else, by the fixed texts only (~15 ms, no text reading)."""
+        img, vp = self.grab()
+        return V.classify(img, vp)
+
     def _dialogue_texts(self, vp):
         """The words on the dialogue's buttons (empty = no dialogue), mouse untouched. Once the column is known for
         this window size only the column is read (quick - this runs all the time while walking)."""
@@ -213,7 +219,25 @@ class LibraryLogic(RouteNav):
         return self._saved_column(vp) or tuple(vp.arect(G.OPTIONS_COL))
 
     def _body_text(self, vp):
-        """The NPC's text next to the buttons (where the price is), read from the whole window."""
+        """The NPC's text next to the buttons (where the price is). With the column known for this window size only
+        the part around it is read (the NPC's text sits just left of the buttons) - a lot quicker than the whole
+        window. If no button shows in that part, the whole window is read and the column found again."""
+        col = self._saved_column(vp)
+        if col:
+            width = col[2] - col[0]
+            r = [int(max(vp.left, col[0] - 4 * width - 0.02 * vp.W)), int(max(vp.top + 0.12 * vp.H, col[1] - 0.05 * vp.H)),
+                 int(col[2]), int(vp.top + vp.H)]
+            try:
+                # Smaller window than the reference = smaller text: enlarge x2 (cheap on this small part) so the
+                # top button and the NPC's first line are still read.
+                raw = self.utils.get_text_from_region(r, upscale=2 if vp.s < 0.99 else 1)
+            except Exception:
+                raw = []
+            lines = [([[p[0] + r[0], p[1] + r[1]] for p in box], text, conf) for box, text, conf in raw
+                     if float(conf) >= 0.3 and text.strip()
+                     and (r[0] <= vp.left or min(p[0] for p in box) > 3)]     # cut at the left edge = not the NPC's
+            if any(V.in_column(box, col, t) for box, t, *_ in lines):
+                return V.dialogue_body_text(lines, col)
         col, lines = self._find_column(vp)
         if not col:
             col = self._saved_column(vp)
@@ -966,6 +990,14 @@ class LibraryLogic(RouteNav):
         reclicked = False
         start = time.perf_counter()
         while self.alive() and time.perf_counter() - start < 7.0:
+            # First moments after the click: only the quick minigame / results check (~15 ms), so the study is seen
+            # the moment it starts. The slow text reads (dialogue, "Not enough gold") only if it hasn't by then.
+            st = self._quick_state()
+            if st in (V.STUDY, V.RESULTS):
+                return st
+            if time.perf_counter() - start < CONFIRM_QUICK:
+                time.sleep(0.04)
+                continue
             st, img, vp = self.screen_state()
             if st in (V.STUDY, V.RESULTS):
                 return st
@@ -994,7 +1026,13 @@ class LibraryLogic(RouteNav):
         st = V.classify(img, vp)
         if st != V.STUDY:
             # Right after Study again / picking the move the screen may be between the two for a moment.
-            st = self._wait_state(lambda s: s in (V.STUDY, V.RESULTS), 2.5)
+            # Quick check only (no dialogue text read): the minigame is seen the moment it shows.
+            end = time.perf_counter() + 2.5
+            while self.alive():
+                st = self._quick_state()
+                if st in (V.STUDY, V.RESULTS) or time.perf_counter() >= end:
+                    break
+                time.sleep(0.04)
             if st == V.RESULTS:
                 return "RESULTS"
             if st != V.STUDY:

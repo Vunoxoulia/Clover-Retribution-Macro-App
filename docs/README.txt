@@ -11,6 +11,8 @@ Library
 - Moves with almost the same name ("Star Magic: Quartile Scutum / Hasta / Flagllum") are no longer mixed up or
   ignored
 - The price is read from the wisp's own text, next to its buttons
+- The minigame is noticed right away after picking a move or Study again (no more 1-2 s of missed clovers)
+- Reading the price is faster
 
 
 WHAT'S NEW IN V7.2

@@ -132,6 +132,7 @@ def make_logic(game, moves, mode="focus", last_list=None, unticked=()):
     lg.vp = lambda: VP
     lg.grab = lambda: (None, VP)
     lg.screen_state = lambda: (game.screen(), None, VP)
+    lg._quick_state = game.screen
     lg._play_route = game.walk
     lg._tap = game.tap
     lg.option_rows = lambda vp=None: [{"text": t, "x": 10, "y": i} for i, t in enumerate(game.rows())]
