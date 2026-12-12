@@ -275,15 +275,19 @@ class LibraryLogic(RouteNav):
         vp = vp or self.vp()
         RobloxInputDriver.move_to(*vp.pt(*G.PARK))
 
-    def _click(self, x, y):
+    def _click(self, x, y, before_press=None):
         """A dialogue / results button: the same click as the clovers (slide in, nudge until Roblox shows the
-        hand, press in place) - just slower, since a missed button costs more than a missed clover."""
+        hand, press in place) - just slower, since a missed button costs more than a missed clover.
+        before_press: checked right before the press; False = don't press (returns False)."""
         if not self.alive():
             raise StepFailed("stopped")                  # F6 wins: never click after Stop
         if not self._arrow and not self._arrow_tried:
             self._arrow_tried = True          # once per run: on a PC where the cursor can't be read, don't keep trying
             self._learn_arrow(self.vp())
-        ok, _ = self._hover_click(x, y, glide=BUTTON_GLIDE, hover_max=BUTTON_HOVER_MAX, hold=BUTTON_HOLD)
+        ok, _ = self._hover_click(x, y, glide=BUTTON_GLIDE, hover_max=BUTTON_HOVER_MAX, hold=BUTTON_HOLD,
+                                  before_press=before_press)
+        if ok == "guard":
+            return False
         if ok is None:
             raise StepFailed("stopped")
         if not ok:
@@ -322,16 +326,63 @@ class LibraryLogic(RouteNav):
     # dialogue buttons
     # ------------------------------------------------------------------------------------------------------
     def option_rows(self, vp=None):
-        """The dialogue's buttons: [{"text", "x", "y"}], x = the middle of the button column."""
+        """The dialogue's buttons: [{"text", "x", "y", "y1", "y2"}], x = the middle of the button column.
+        A picture of the column is kept from the moment of the read (`_rows_shot`) - the Skip guard compares
+        against it. If the wisp is asking "Are you sure?" ([Nod] / Nah. - the Class Reset question) the macro
+        answers Nah. and stops."""
         vp = vp or self.vp()
         self._park(vp)
         time.sleep(0.05)
+        rect = tuple(int(v) for v in self._col_rect(vp))
+        self._rows_shot = (rect, self.utils.capture_screen_bgr(list(rect)))
         lines = self._column_lines(vp)
         if not lines:
             return []
         col = self._col_rect(vp)
         cx = (col[0] + col[2]) // 2
-        return [{"text": t, "x": cx, "y": int((y1 + y2) / 2)} for t, x1, y1, x2, y2 in V.group_lines(lines)]
+        rows = [{"text": t, "x": cx, "y": int((y1 + y2) / 2), "y1": int(y1), "y2": int(y2)}
+                for t, x1, y1, x2, y2 in V.group_lines(lines)]
+        self._refuse_confirm(rows)
+        return rows
+
+    def _refuse_confirm(self, rows):
+        """The wisp's "Are you sure?" ([Nod] / Nah.) only comes after "[Class Reset]" - never part of the run.
+        Answer Nah. and stop, whatever led here."""
+        nah = next((r for r in rows if V.norm(r["text"]) == "nah"), None)
+        if not nah or not any(V.norm(r["text"]) in ("nod", "inod") for r in rows):
+            return
+        self.app.log("The wisp is asking 'Are you sure?' ([Nod] / Nah.) - that's the Class Reset question. "
+                     "Clicking Nah.")
+        try:
+            self._click(nah["x"], nah["y"])
+        except StepFailed:
+            pass
+        raise StopLibrary("the wisp asked 'Are you sure?' (Class Reset) - the macro answered Nah. and stopped. "
+                          "Check your class, then start again.")
+
+    def _click_skip(self, vp, skip):
+        """Click Skip - but only if no other button appeared since the read. When the wisp finishes typing, the
+        Skip button turns into the first option in the same spot (at the wisp's menu that's "[Class Reset]";
+        after the tier, the first move). Right before pressing, the column is compared with the picture taken
+        at the read, leaving out Skip's own button (it lights up under the mouse): anything new there = no press.
+        Returns True if Skip was pressed."""
+        shot = getattr(self, "_rows_shot", None)
+        if not shot or shot[1] is None:
+            return False
+        rect, before = shot
+        h = max(4, skip["y2"] - skip["y1"])
+        pad = max(vp.px(14), h)
+        top, bottom = int(skip["y1"] - pad - rect[1]), int(skip["y2"] + pad - rect[1])
+
+        def unchanged():
+            if tuple(int(v) for v in self._col_rect(vp)) != rect:
+                return False
+            now = self.utils.capture_screen_bgr(list(rect))
+            if now is None or now.shape != before.shape:
+                return False
+            parts = [(before[:max(0, top)], now[:max(0, top)]), (before[max(0, bottom):], now[max(0, bottom):])]
+            return not any(a.size and V.column_changed(a, b) for a, b in parts)
+        return self._click(skip["x"], skip["y"], before_press=unchanged)
 
     def stable_rows(self, timeout=4.0, vp=None):
         vp = vp or self.vp()
@@ -341,8 +392,10 @@ class LibraryLogic(RouteNav):
             rows = self.option_rows(vp)
             skip = next((r for r in rows if V.is_skip(r["text"])), None)
             if skip:
-                self._click(skip["x"], skip["y"])
-                time.sleep(0.3)
+                if self._click_skip(vp, skip):
+                    time.sleep(0.3)
+                elif time.perf_counter() >= end:      # Skip held back (guard) for the whole wait: give up
+                    return []
                 continue
             key = tuple(V.norm(r["text"]) for r in rows)
             if rows and key == last_key:
@@ -363,9 +416,9 @@ class LibraryLogic(RouteNav):
             rows = self.option_rows(vp)
             skip = next((r for r in rows if V.is_skip(r["text"])), None)
             if skip:
-                self._click(skip["x"], skip["y"])
-                clicked += 1
-                time.sleep(0.3)
+                if self._click_skip(vp, skip):
+                    clicked += 1
+                    time.sleep(0.3)
                 continue
             if V.list_open(r["text"] for r in rows):
                 break
@@ -818,7 +871,7 @@ class LibraryLogic(RouteNav):
             try:
                 if ok():
                     return True
-            except StepFailed:
+            except (StepFailed, StopLibrary):
                 raise
             except Exception:
                 pass
@@ -1061,9 +1114,10 @@ class LibraryLogic(RouteNav):
     def _click_clover(self, x, y):
         return self._hover_click(x, y, glide=CLOVER_GLIDE, hover_max=CLOVER_HOVER_MAX, hold=CLOVER_HOLD)
 
-    def _hover_click(self, x, y, glide, hover_max, hold):
+    def _hover_click(self, x, y, glide, hover_max, hold, before_press=None):
         """Slide to (x, y), then nudge the mouse 1 px back and forth with RELATIVE moves until Roblox shows the
         pointing hand (it registered the hover), then click right there without moving again.
+        before_press: a last check right before the press; False = no press, returns ("guard", hand).
         Returns (clicked, hand_seen)."""
         from utils import cursor_shape
         x, y = int(x), int(y)
@@ -1095,6 +1149,8 @@ class LibraryLogic(RouteNav):
             time.sleep(0.012)
             if not self.alive():              # Stop (F6) pressed while moving there: don't press
                 return None, hand
+            if before_press is not None and not before_press():
+                return "guard", hand
             return RobloxInputDriver.press_here(duration=hold, guard=True), hand
 
     def play_minigame(self, vp):
@@ -1508,7 +1564,7 @@ class LibraryLogic(RouteNav):
             say("Untick a move in Setup -> Moves to ignore it." if not ignored else
                 "Ignored (not trained): " + ", ".join(ignored))
             result["ok"] = True
-        except StepFailed as e:
+        except (StepFailed, StopLibrary) as e:
             say(f"Sync stopped: {e}")
         finally:
             WATCHER.release("Library sync")

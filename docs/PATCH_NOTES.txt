@@ -10,6 +10,8 @@ Library
 - The price is read from the wisp's own text, next to its buttons
 - The minigame is noticed right away after picking a move or Study again (no more 1-2 s of missed clovers)
 - Reading the price is faster
+- Fixed: a Skip click could land on "[Class Reset]" when the wisp finished talking at the same moment. Skip is
+  only pressed if nothing else showed up, and if the wisp ever asks "Are you sure?" the macro answers Nah. and stops
 
 
 WHAT'S NEW IN V7.2

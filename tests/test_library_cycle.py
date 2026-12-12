@@ -281,5 +281,51 @@ class MinigameEndTests(unittest.TestCase):
         self.assertLess(took, 8.0)                               # and stopped once the results showed
 
 
+class DialogueSafetyTests(unittest.TestCase):
+    """A tester's video: Skip was read, the wisp finished typing while the mouse slid over, and the click landed on
+    "[Class Reset]" (it takes Skip's spot). Then the wisp asked "Are you sure?" ([Nod] / Nah.)."""
+
+    COL = (800, 500, 980, 720)
+
+    def make(self):
+        import numpy as np
+        lg = make_logic(FakeGame([], {}), [])
+        lg.app.settings.set("library_button_col", {"size": [VP.W, VP.H], "rel": list(self.COL)})
+        h, w = self.COL[3] - self.COL[1], self.COL[2] - self.COL[0]
+        self.screen = np.full((h, w, 3), 90, np.uint8)                     # the world behind the column
+        self.screen[10:40, 10:170] = (40, 35, 30)                          # the Skip button
+        lg.utils = types.SimpleNamespace(capture_screen_bgr=lambda r: self.screen.copy())
+        lg._rows_shot = (self.COL, self.screen.copy())                      # taken at the read
+        self.pressed = []
+        lg._click = lambda x, y, before_press=None: (self.pressed.append((x, y)) or True) \
+            if before_press is None or before_press() else False
+        return lg, {"text": "Skip", "x": 890, "y": 525, "y1": 518, "y2": 532}
+
+    def test_skip_pressed_when_nothing_changed(self):
+        lg, skip = self.make()
+        self.screen[10:40, 10:170] = (40, 120, 40)                         # Skip lit up green under the mouse
+        self.assertTrue(L.LibraryLogic._click_skip(lg, VP, skip))
+        self.assertEqual(len(self.pressed), 1)
+
+    def test_skip_not_pressed_when_the_options_appeared(self):
+        lg, skip = self.make()
+        self.screen[55:85, 10:170] = (40, 35, 30)                          # new buttons below Skip
+        self.screen[100:130, 10:170] = (40, 35, 30)
+        self.assertFalse(L.LibraryLogic._click_skip(lg, VP, skip))
+        self.assertEqual(self.pressed, [])
+
+    def test_are_you_sure_answers_nah_and_stops(self):
+        lg, _ = self.make()
+        rows = [{"text": "[Nod]", "x": 890, "y": 560}, {"text": "Nah.", "x": 890, "y": 600}]
+        with self.assertRaises(L.StopLibrary):
+            L.LibraryLogic._refuse_confirm(lg, rows)
+        self.assertEqual(self.pressed, [(890, 600)])                        # Nah., never [Nod]
+
+    def test_normal_rows_untouched(self):
+        lg, _ = self.make()
+        L.LibraryLogic._refuse_confirm(lg, [{"text": t, "x": 1, "y": i} for i, t in enumerate(TIER_ROWS)])
+        self.assertEqual(self.pressed, [])
+
+
 if __name__ == "__main__":
     unittest.main()
