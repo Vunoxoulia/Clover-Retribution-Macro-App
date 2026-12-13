@@ -751,8 +751,10 @@ class RouteNav(BaseLogic):
     def rotate_camera(self, degrees):
         pass
 
-    def play_segment(self, seg, label="", alive=None):
+    def play_segment(self, seg, label="", alive=None, key_ok=None):
+        """key_ok(key): asked right before a key goes down; False = that press (and its release) is left out."""
         alive = alive or (lambda: self.running)
+        held_back = set()
         events = sorted(seg["events"], key=lambda e: e[0])
         cps = (sorted(seg.get("checkpoints", []), key=lambda c: c["t"])
                if self.USE_ALIGNMENT and self.route_checks() else [])
@@ -778,6 +780,14 @@ class RouteNav(BaseLogic):
                         deg = int(key.split(":", 1)[1])
                         threading.Thread(target=self.rotate_camera, args=(deg,), daemon=True).start()
                         continue
+                    if kind == "down" and key_ok is not None and not key_ok(key):
+                        held_back.add(key)
+                        continue
+                    if kind != "down" and key in held_back:
+                        held_back.discard(key)
+                        continue
+                    if not alive():
+                        break
                     if kind == "down":
                         if key in down:
                             press_key(key, False)

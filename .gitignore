@@ -138,5 +138,13 @@ links_cache.txt
 # everything the user saved (settings, routes, pictures, sounds) lives in data/
 data/
 
-# gameplay screenshots for the Library tests (they show the player's name) - kept local
-tests/frames/
+# Developer-only: tests, the virtual Roblox and their output aren't needed to run the macro - kept local,
+# never shipped to players (this also covers tests/frames/: gameplay screenshots showing the player's name)
+tests/
+virtual_out/
+
+# editor / tool folders
+.vscode/
+.idea/
+*.swp
+desktop.ini

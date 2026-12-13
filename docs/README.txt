@@ -1,6 +1,19 @@
 HOW TO RUN SPATIAL MACRO
 ========================
 
+WHAT'S NEW IN V7.2.2
+====================
+
+Library
+- Works on more window sizes - checked from 1024x768 up to 4K and ultrawide (21:9)
+- No more pressing E into the open dialogue ("Close what you already have open first.")
+- The mouse wheel only turns over the wisp's buttons - no more camera zooming into first person
+- Fixed: a maxed move could stop the macro ("isn't in the wisp's list") instead of going on to the next move
+- Fixed: in smaller windows the macro could keep closing and reopening the dialogue
+- No more stray clicks on the results window when a study ends
+- Skip is never pressed on "[Class Reset]"; if the wisp asks "Are you sure?" the macro answers Nah. and stops
+
+
 WHAT'S NEW IN V7.2.1
 ====================
 

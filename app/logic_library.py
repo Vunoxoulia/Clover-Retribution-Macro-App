@@ -342,6 +342,8 @@ class LibraryLogic(RouteNav):
         cx = (col[0] + col[2]) // 2
         rows = [{"text": t, "x": cx, "y": int((y1 + y2) / 2), "y1": int(y1), "y2": int(y2)}
                 for t, x1, y1, x2, y2 in V.group_lines(lines)]
+        if rows:
+            self._rows_seen = (tuple(vp.rect), rows)
         self._refuse_confirm(rows)
         return rows
 
@@ -442,10 +444,27 @@ class LibraryLogic(RouteNav):
             prev = cur
         return False
 
+    def _scroll_point(self, vp):
+        """Where the wheel turns: on a button the macro just read (the middle one) - so it always scrolls the list.
+        The middle of the column's area isn't safe: that area reaches above the buttons, and the wheel over the
+        world zooms the camera (into first person, then the mouse turns it). None = no button read yet."""
+        seen = getattr(self, "_rows_seen", None)
+        if not seen or seen[0] != tuple(vp.rect) or not seen[1]:
+            return None
+        rows = seen[1]
+        r = rows[len(rows) // 2]
+        return r["x"], r["y"]
+
     def _scroll(self, vp, notches):
         """Wheel `notches` (> 0 = up) one at a time over the option list, letting it settle after each."""
-        c = self._col_rect(vp)
-        x, y = (c[0] + c[2]) // 2, (c[1] + c[3]) // 2
+        pt = self._scroll_point(vp)
+        if pt is None:
+            self.option_rows(vp)
+            pt = self._scroll_point(vp)
+            if pt is None:
+                self.app.log("   no dialogue button read - not turning the wheel (it would zoom the camera).")
+                return
+        x, y = pt
         step = 1 if notches > 0 else -1
         for _ in range(abs(int(notches))):
             if not self.alive():
@@ -525,10 +544,13 @@ class LibraryLogic(RouteNav):
                 m = self._find_move(self.moves(), n)
                 if m is not None and not m.get("enabled"):
                     continue                              # unticked: left as it is
-                gone.append(n)
-                self.app.log(f"{n} is gone from the wisp's list (maxed) - removed from Moves.")
-                self.app.settings.mutate(lambda st, n=n: st.__setitem__(
-                    "library_moves", [x for x in st.get("library_moves", []) if V.norm(x.get("name", "")) != V.norm(n)]))
+                # The last list holds names as they were READ (a misread like "lanaBullet" is possible), so
+                # remove the saved move it matches, not the read text - else the real move stays in Moves.
+                name = m.get("name", n) if m is not None else n
+                gone.append(name)
+                self.app.log(f"{name} is gone from the wisp's list (maxed) - removed from Moves.")
+                self.app.settings.mutate(lambda st, k=V.norm(name): st.__setitem__(
+                    "library_moves", [x for x in st.get("library_moves", []) if V.norm(x.get("name", "")) != k]))
             if gone:
                 self._refresh_gui()
             keep = list(seen)
@@ -545,10 +567,11 @@ class LibraryLogic(RouteNav):
         for _ in range(24):
             if not self.alive():
                 return False
-            st = self.screen_state()[0]
-            if st != V.DIALOGUE:
-                return True
+            # Buttons first: at the bottom of a scrolled move list the remembered column can read empty while the
+            # dialogue is still up (1104x750) - "closed" only when no button shows AND the screen says so.
             rows = self.option_rows(vp)
+            if not rows and self.screen_state()[0] != V.DIALOGUE:
+                return True
             never = next((r for r in rows if V.is_nevermind(r["text"])), None)
             if never:
                 self._click(never["x"], never["y"])
@@ -834,18 +857,37 @@ class LibraryLogic(RouteNav):
         done = threading.Event()
 
         def watch():
+            # Quick look first (~15 ms: the dialogue box's colour where the box sits), the slower button read only
+            # to confirm it - the walk stops the moment the dialogue is really there.
             while not done.is_set() and self.alive():
                 try:
-                    if self.screen_state()[0] == V.DIALOGUE:
+                    img, vp = self.grab()
+                    if V.classify(img, vp) == V.DIALOGUE and self._dialogue_texts(vp):
                         opened.set()
                         return
                 except Exception:
                     pass
-                time.sleep(0.15)
+                time.sleep(0.1)
+
+        def key_ok(key):
+            # The route presses E several times (one of them opens the dialogue). Confirming the dialogue takes a
+            # text read (~0.7 s) - longer than the gap to the route's next E, which then hits the open dialogue
+            # ("Close what you already have open first."). So right before each E: if the dialogue box is on screen
+            # (quick look), that E is left out and the walk ends here.
+            if key != "e":
+                return True
+            try:
+                img, vp = self.grab()
+                if V.classify(img, vp) == V.DIALOGUE:
+                    opened.set()
+                    return False
+            except Exception:
+                pass
+            return True
         watcher = threading.Thread(target=watch, daemon=True)
         watcher.start()
         try:
-            self.play_segment(seg, label="wisp", alive=lambda: self.alive() and not opened.is_set())
+            self.play_segment(seg, label="wisp", alive=lambda: self.alive() and not opened.is_set(), key_ok=key_ok)
         finally:
             done.set()
         if opened.is_set():
@@ -911,7 +953,8 @@ class LibraryLogic(RouteNav):
             raise StepFailed("the dialogue shows no buttons")
         if any(V.tier_of(r["text"]) for r in rows) and not V.list_open(r["text"] for r in rows):
             return "TIER"
-        self.app.log("A dialogue was already open - closing it to start clean.")
+        self.app.log("A dialogue was already open - closing it to start clean. (read: "
+                     + " | ".join(r["text"][:30] for r in rows) + ")")
         if self._leave_dialogue():
             return "OPEN"
         raise StepFailed("couldn't close the open dialogue")
@@ -1111,8 +1154,17 @@ class LibraryLogic(RouteNav):
             time.sleep(0.02)
         self._arrow = cursor_shape()
 
-    def _click_clover(self, x, y):
-        return self._hover_click(x, y, glide=CLOVER_GLIDE, hover_max=CLOVER_HOVER_MAX, hold=CLOVER_HOLD)
+    def _click_clover(self, x, y, vp=None):
+        # The clovers were found in a frame taken BEFORE the slide + hover (~0.3 s): the study can finish in
+        # between, and the press would land on the results window. One quick "Study finished" look (~15 ms)
+        # right before the press stops that.
+        guard = None
+        if vp is not None:
+            def guard():
+                img = self.utils.capture_screen_bgr(vp.rect)
+                return img is None or not img.size or not V.study_finished(img, vp)
+        return self._hover_click(x, y, glide=CLOVER_GLIDE, hover_max=CLOVER_HOVER_MAX, hold=CLOVER_HOLD,
+                                 before_press=guard)
 
     def _hover_click(self, x, y, glide, hover_max, hold, before_press=None):
         """Slide to (x, y), then nudge the mouse 1 px back and forth with RELATIVE moves until Roblox shows the
@@ -1210,9 +1262,13 @@ class LibraryLogic(RouteNav):
                 if len(seen_at) > 400:
                     seen_at = {k: v for k, v in seen_at.items() if t0 - v[1] < 1.0}
                 fresh.sort(key=lambda c: (c[0] - last_xy[0]) ** 2 + (c[1] - last_xy[1]) ** 2)
+                finished = False
                 for x, y, kind in fresh[:2]:
                     ax, ay = vp.to_abs(x, y)
-                    clicked, hand = self._click_clover(ax, ay)
+                    clicked, hand = self._click_clover(ax, ay, vp)
+                    if clicked == "guard":        # "Study finished" showed up while moving there: no press
+                        finished = True
+                        break
                     hands += hand
                     if self._arrow and not hands and sum(counts.values()) >= 6:
                         # The cursor's look never changes on this PC: stop waiting for the hand (saves 0.25 s/click).
@@ -1226,6 +1282,8 @@ class LibraryLogic(RouteNav):
                         break
                     else:
                         skipped += 1
+                if finished:
+                    break
                 recent = [r for r in recent if time.perf_counter() - r[2] < 0.6]
                 if t0 - last_log >= 5.0:
                     last_log = t0

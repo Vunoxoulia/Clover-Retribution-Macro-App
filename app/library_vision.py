@@ -323,11 +323,20 @@ def norm(text):
 
 
 def is_nevermind(text):
-    return "nevermind" in norm(text) or "nevermlnd" in norm(text)
+    """The "Nevermind." button. Small windows misread it ("Nerermind" at 1104x750), so close spellings count."""
+    n = norm(text)
+    if "nevermind" in n or "nevermlnd" in n:
+        return True
+    return 7 <= len(n) <= 11 and difflib.SequenceMatcher(None, n, "nevermind").ratio() >= 0.8
 
 
 def is_skip(text):
-    return norm(text) in ("skip", "skip>", "skipp")
+    """The "Skip" button. Small windows misread it ("Slip" at 1280x720, "Sklp", "5kip"), so a short single word
+    that starts like Skip and is close to it counts too. Move names are never that short (one 4-letter word)."""
+    n = norm(text)
+    if n in ("skip", "skipp"):
+        return True
+    return 3 <= len(n) <= 5 and n[0] in "s5" and difflib.SequenceMatcher(None, n, "skip").ratio() >= 0.75
 
 
 def _like(words, target, ratio):
